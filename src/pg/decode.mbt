@@ -2,57 +2,6 @@
 /// PostgreSQL backend message decoding and OID value mapping.
 
 ///|
-pub const OID_BOOL : Int32 = 16
-
-///|
-pub const OID_BYTEA : Int32 = 17
-
-///|
-pub const OID_INT8 : Int32 = 20
-
-///|
-pub const OID_INT2 : Int32 = 21
-
-///|
-pub const OID_INT4 : Int32 = 23
-
-///|
-pub const OID_OID : Int32 = 26
-
-///|
-pub const OID_FLOAT4 : Int32 = 700
-
-///|
-pub const OID_FLOAT8 : Int32 = 701
-
-///|
-pub const OID_TEXT : Int32 = 25
-
-///|
-pub const OID_VARCHAR : Int32 = 1043
-
-///|
-pub const OID_BPCHAR : Int32 = 1042
-
-///|
-pub const OID_JSON : Int32 = 114
-
-///|
-pub const OID_JSONB : Int32 = 3802
-
-///|
-pub const OID_NUMERIC : Int32 = 1700
-
-///|
-pub const OID_TIMESTAMP : Int32 = 1114
-
-///|
-pub const OID_TIMESTAMPTZ : Int32 = 1184
-
-///|
-pub const OID_UUID : Int32 = 2950
-
-///|
 pub(all) enum PgValue {
   Null
   Bool(Bool)
@@ -401,15 +350,15 @@ pub fn parse_error(payload : Bytes) -> PgError raise PgProtocolError {
     let tag = payload[pos]
     let (value, next) = cstring(payload, pos + 1)
     match tag {
-      b'S' => severity = value
-      b'V' => if severity == "" { severity = value }
-      b'C' => code = value
-      b'M' => message = value
-      b'D' => detail = Some(value)
-      b'H' => hint = Some(value)
-      b'n' => constraint = Some(value)
-      b't' => table = Some(value)
-      b'c' => column = Some(value)
+      ERR_FIELD_SEVERITY => severity = value
+      ERR_FIELD_SEVERITY_NONLOCALIZED => if severity == "" { severity = value }
+      ERR_FIELD_CODE => code = value
+      ERR_FIELD_MESSAGE => message = value
+      ERR_FIELD_DETAIL => detail = Some(value)
+      ERR_FIELD_HINT => hint = Some(value)
+      ERR_FIELD_CONSTRAINT => constraint = Some(value)
+      ERR_FIELD_TABLE => table = Some(value)
+      ERR_FIELD_COLUMN => column = Some(value)
       _ => ()
     }
     pos = next

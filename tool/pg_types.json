@@ -1,0 +1,32 @@
+{
+  "oid": [
+    { "name": "BOOL", "value": 16 },
+    { "name": "BYTEA", "value": 17 },
+    { "name": "INT8", "value": 20 },
+    { "name": "INT2", "value": 21 },
+    { "name": "INT4", "value": 23 },
+    { "name": "OID", "value": 26 },
+    { "name": "TEXT", "value": 25 },
+    { "name": "FLOAT4", "value": 700 },
+    { "name": "FLOAT8", "value": 701 },
+    { "name": "VARCHAR", "value": 1043 },
+    { "name": "BPCHAR", "value": 1042 },
+    { "name": "JSON", "value": 114 },
+    { "name": "JSONB", "value": 3802 },
+    { "name": "NUMERIC", "value": 1700 },
+    { "name": "TIMESTAMP", "value": 1114 },
+    { "name": "TIMESTAMPTZ", "value": 1184 },
+    { "name": "UUID", "value": 2950 }
+  ],
+  "error_field": [
+    { "name": "SEVERITY", "value": "S" },
+    { "name": "SEVERITY_NONLOCALIZED", "value": "V" },
+    { "name": "CODE", "value": "C" },
+    { "name": "MESSAGE", "value": "M" },
+    { "name": "DETAIL", "value": "D" },
+    { "name": "HINT", "value": "H" },
+    { "name": "CONSTRAINT", "value": "n" },
+    { "name": "TABLE", "value": "t" },
+    { "name": "COLUMN", "value": "c" }
+  ]
+}
