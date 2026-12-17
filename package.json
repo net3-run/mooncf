@@ -1,0 +1,17 @@
+{
+  "name": "mooncf",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Minimal MoonBit wasm-gc + standalone workerd example",
+  "scripts": {
+    "build": "bun run build.js",
+    "dev": "bun run dev.js",
+    "test": "bun run test.js",
+    "dist": "bun run dist.js",
+    "build:debug": "moon build --target wasm-gc"
+  },
+  "devDependencies": {
+    "workerd": "1.20261216.1"
+  }
+}

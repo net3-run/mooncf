@@ -1,0 +1,16 @@
+pkgtype(kind: "foreign_library")
+
+import {
+  "mooncf/src/text" @text,
+  "mooncf/src/fetch" @fetch,
+  "mooncf/src/tcp" @tcp,
+}
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "wasm:js/string-constants",
+    },
+  },
+)
