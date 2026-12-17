@@ -51,30 +51,29 @@ import {
 Connect to a database and execute a query with typed parameters and a transaction:
 
 ```moonbit
-let client = @cfpg.connect(
-  "127.0.0.1",
-  port=5432,
-  database="demo",
-  user=Some("demo"),
-  password=Some("secret"),
-  tls=@socket.TlsMode::StartTls,
-  connect_timeout_ms=5000,
-  timeout_ms=5000,
-) catch {
-  @cfpg.PgServerError(err) => return "PG_SERVER_ERROR: \{err.message} (\{err.code})"
-  @cfpg.PgAuthError(msg) => return "PG_AUTH_ERROR: \{msg}"
-  @cfpg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: \{msg}"
-  @cfpg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: \{msg}"
-}
-defer client.close()
+fn query_demo() -> Unit raise @cfpg.PgClientError {
+  let client = @cfpg.connect(
+    "127.0.0.1",
+    port=5432,
+    database="demo",
+    user=Some("demo"),
+    password=Some("secret"),
+    tls=@socket.TlsMode::StartTls,
+    connect_timeout_ms=5000,
+    timeout_ms=5000,
+  )
+  defer client.close()
 
-client.begin()
-let result = client.query(
-  "SELECT $1::text AS name, $2::int AS n, $3::text AS missing",
-  params=[@cfpg.text("Hello"), @cfpg.int(42L), @cfpg.null()],
-)
-client.commit()
+  client.begin()
+  let result = client.query(
+    "SELECT $1::text AS name, $2::int AS n, $3::text AS missing",
+    params=[@cfpg.text("Hello"), @cfpg.int(42L), @cfpg.null()],
+  )
+  client.commit()
+}
 ```
+
+The example propagates `@cfpg.PgClientError` with `raise`; callers handle it at their application boundary. A `#export_name` export called from JS must catch the error and convert it to a return value.
 
 On connection close, `client.close()` first sends the full 5-byte Wire v3 Terminate frame to the server, then closes the underlying socket.
 

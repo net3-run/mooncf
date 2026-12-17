@@ -39,30 +39,32 @@ import {
 连接 Valkey 并执行键值写入、Pipeline 批量请求与事务：
 
 ```moonbit
-let conn = @cfvk.connect(
-  "127.0.0.1",
-  port=6379,
-  password=Some("secret"),
-  tls=@socket.TlsMode::Off,
-  timeout_ms=3000,
-) catch {
-  @cfvk.ValkeyError(msg) => return "VALKEY_ERROR: \{msg}"
+fn valkey_demo() -> Unit raise @cfvk.ValkeyError {
+  let conn = @cfvk.connect(
+    "127.0.0.1",
+    port=6379,
+    password=Some("secret"),
+    tls=@socket.TlsMode::Off,
+    timeout_ms=3000,
+  )
+  defer conn.close()
+
+  let _ = @cfvk.set(conn, "user:1", "hello", ex=Some(60L))
+  let value = @cfvk.get(conn, "user:1")
+
+  let replies = @cfvk.pipeline(conn, [
+    @cfvk.args_incr("counter"),
+    @cfvk.args_get("user:1"),
+  ])
+  let tx = @cfvk.transaction(conn, [
+    @cfvk.args_set("tx:a", "1"),
+    @cfvk.args_append("tx:a", "2"),
+    @cfvk.args_get("tx:a"),
+  ])
 }
-defer conn.close()
-
-let _ = @cfvk.set(conn, "user:1", "hello", ex=Some(60L))
-let value = @cfvk.get(conn, "user:1")
-
-let replies = @cfvk.pipeline(conn, [
-  @cfvk.args_incr("counter"),
-  @cfvk.args_get("user:1"),
-])
-let tx = @cfvk.transaction(conn, [
-  @cfvk.args_set("tx:a", "1"),
-  @cfvk.args_append("tx:a", "2"),
-  @cfvk.args_get("tx:a"),
-])
 ```
+
+示例通过 `raise` 传播 `@cfvk.ValkeyError`，由调用方在应用边界统一处理；跨 JS 的 `#export_name` 导出必须捕获错误并转换为返回值。
 
 若需要在测试中注入内存通道，可调用 `@cfvk.connect_with(transport, ...)` 传入任意实现了 `@socket.Transport` 的对象。
 

@@ -39,30 +39,29 @@ import {
 连接数据库并执行带类型参数和事务的查询：
 
 ```moonbit
-let client = @cfpg.connect(
-  "127.0.0.1",
-  port=5432,
-  database="demo",
-  user=Some("demo"),
-  password=Some("secret"),
-  tls=@socket.TlsMode::StartTls,
-  connect_timeout_ms=5000,
-  timeout_ms=5000,
-) catch {
-  @cfpg.PgServerError(err) => return "PG_SERVER_ERROR: \{err.message} (\{err.code})"
-  @cfpg.PgAuthError(msg) => return "PG_AUTH_ERROR: \{msg}"
-  @cfpg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: \{msg}"
-  @cfpg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: \{msg}"
-}
-defer client.close()
+fn query_demo() -> Unit raise @cfpg.PgClientError {
+  let client = @cfpg.connect(
+    "127.0.0.1",
+    port=5432,
+    database="demo",
+    user=Some("demo"),
+    password=Some("secret"),
+    tls=@socket.TlsMode::StartTls,
+    connect_timeout_ms=5000,
+    timeout_ms=5000,
+  )
+  defer client.close()
 
-client.begin()
-let result = client.query(
-  "SELECT $1::text AS name, $2::int AS n, $3::text AS missing",
-  params=[@cfpg.text("你好"), @cfpg.int(42L), @cfpg.null()],
-)
-client.commit()
+  client.begin()
+  let result = client.query(
+    "SELECT $1::text AS name, $2::int AS n, $3::text AS missing",
+    params=[@cfpg.text("你好"), @cfpg.int(42L), @cfpg.null()],
+  )
+  client.commit()
+}
 ```
+
+示例通过 `raise` 传播 `@cfpg.PgClientError`，由调用方在应用边界统一处理；跨 JS 的 `#export_name` 导出必须捕获错误并转换为返回值。
 
 关闭连接时，`client.close()` 会先向服务端发送完整的 5 字节 Wire v3 Terminate 帧，再关闭底层套接字。
 

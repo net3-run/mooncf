@@ -39,30 +39,32 @@ import {
 Connect to Valkey and perform key-value writes, Pipeline batch requests, and transactions:
 
 ```moonbit
-let conn = @cfvk.connect(
-  "127.0.0.1",
-  port=6379,
-  password=Some("secret"),
-  tls=@socket.TlsMode::Off,
-  timeout_ms=3000,
-) catch {
-  @cfvk.ValkeyError(msg) => return "VALKEY_ERROR: \{msg}"
+fn valkey_demo() -> Unit raise @cfvk.ValkeyError {
+  let conn = @cfvk.connect(
+    "127.0.0.1",
+    port=6379,
+    password=Some("secret"),
+    tls=@socket.TlsMode::Off,
+    timeout_ms=3000,
+  )
+  defer conn.close()
+
+  let _ = @cfvk.set(conn, "user:1", "hello", ex=Some(60L))
+  let value = @cfvk.get(conn, "user:1")
+
+  let replies = @cfvk.pipeline(conn, [
+    @cfvk.args_incr("counter"),
+    @cfvk.args_get("user:1"),
+  ])
+  let tx = @cfvk.transaction(conn, [
+    @cfvk.args_set("tx:a", "1"),
+    @cfvk.args_append("tx:a", "2"),
+    @cfvk.args_get("tx:a"),
+  ])
 }
-defer conn.close()
-
-let _ = @cfvk.set(conn, "user:1", "hello", ex=Some(60L))
-let value = @cfvk.get(conn, "user:1")
-
-let replies = @cfvk.pipeline(conn, [
-  @cfvk.args_incr("counter"),
-  @cfvk.args_get("user:1"),
-])
-let tx = @cfvk.transaction(conn, [
-  @cfvk.args_set("tx:a", "1"),
-  @cfvk.args_append("tx:a", "2"),
-  @cfvk.args_get("tx:a"),
-])
 ```
+
+The example propagates `@cfvk.ValkeyError` with `raise`; callers handle it at their application boundary. A `#export_name` export called from JS must catch the error and convert it to a return value.
 
 If you need to inject an in-memory channel for testing, call `@cfvk.connect_with(transport, ...)` with any object that implements `@socket.Transport`.
 
