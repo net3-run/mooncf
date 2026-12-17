@@ -118,3 +118,15 @@ pub fn Resp::error_message(self : Resp) -> String? {
     _ => None
   }
 }
+
+///|
+pub suberror RespError {
+  RespError(String)
+}
+
+///|
+pub fn RespError::message(self : RespError) -> String {
+  match self {
+    RespError(msg) => msg
+  }
+}
