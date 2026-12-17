@@ -13,13 +13,15 @@ const client = await cloudflare(),
   build = await buildWasm();
 console.log("optimized wasm = " + build.summary);
 
-const [wasm, index_source, wasm_source, tcp_source, upstream_source] = await Promise.all([
-  Bun.file(join(ROOT, build.output)).arrayBuffer(),
-  Bun.file(join(ROOT, "src/worker/index.js")).text(),
-  Bun.file(join(ROOT, "src/worker/wasm.js")).text(),
-  Bun.file(join(ROOT, "src/worker/tcp.js")).text(),
-  Bun.file(join(ROOT, "src/worker/upstream.js")).text(),
-]);
+const [wasm, index_source, wasm_source, bytes_source, socket_source, upstream_source] =
+  await Promise.all([
+    Bun.file(join(ROOT, build.output)).arrayBuffer(),
+    Bun.file(join(ROOT, "src/worker/index.js")).text(),
+    Bun.file(join(ROOT, "src/worker/wasm.js")).text(),
+    Bun.file(join(ROOT, "src/worker/bytes.js")).text(),
+    Bun.file(join(ROOT, "src/worker/socket.js")).text(),
+    Bun.file(join(ROOT, "src/worker/upstream.js")).text(),
+  ]);
 
 const upstream = await client.upload(UPSTREAM_NAME, "upstream.js", {
   "upstream.js": upstream_source,
@@ -32,7 +34,8 @@ const app = await client.upload(
   {
     "index.js": index_source,
     "wasm.js": wasm_source,
-    "tcp.js": tcp_source,
+    "bytes.js": bytes_source,
+    "socket.js": socket_source,
     "mooncf.wasm": wasm,
   },
   [{ type: "service", name: "UPSTREAM", service: UPSTREAM_NAME }],

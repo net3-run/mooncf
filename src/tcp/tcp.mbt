@@ -1,13 +1,34 @@
 ///|
-/// Imported async host TCP exchange. The host wraps this with
-/// WebAssembly.Suspending and uses Cloudflare Workers `connect()` to open a
-/// TCP socket, write the request, read the response, and close the socket.
-fn host_tcp(host : String, port : Int32, request : String) -> String = "env" "tcp"
-
-///|
+/// Legacy text exchange built on the reusable binary Transport layer.
 pub fn exchange(host : String, port : Int32, request : String) -> String {
-  let response = host_tcp(host, port, request)
-  let size = response.length()
-  let preview = response.clamped_view(start=0, end=64).to_owned()
-  "moonbit-tcp(" + preview + ") size=" + size.to_string()
+  let transport = @socket.connect(host, port) catch {
+    @socket.SocketError(msg) => return "TCP_ERROR: " + msg
+  }
+  defer transport.close()
+  let response = try {
+    let request_bytes = @utf8.encode(request)
+    let written = transport.write(request_bytes)
+    if written != request_bytes.length() {
+      return "TCP_ERROR: short write"
+    }
+    let chunks = []
+    while true {
+      match transport.read() {
+        Some(chunk) => chunks.push(chunk)
+        None => break
+      }
+    }
+    let buf = @buffer.Buffer()
+    for chunk in chunks {
+      buf.write_bytesview(chunk)
+    }
+    let merged = buf.to_bytes()
+    let text = @utf8.decode_lossy(merged)
+    let size = text.length()
+    let preview = text.clamped_view(start=0, end=64).to_owned()
+    "moonbit-tcp(" + preview + ") size=" + size.to_string()
+  } catch {
+    @socket.SocketError(msg) => "TCP_ERROR: " + msg
+  }
+  response
 }

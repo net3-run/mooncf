@@ -1,5 +1,13 @@
 import WASM_MODULE from "./mooncf.wasm";
-import { tcpExchange } from "./tcp.js";
+import {
+  socketClose,
+  socketConnect,
+  socketError,
+  socketRead,
+  socketSetTimeout,
+  socketStartTls,
+  socketWrite,
+} from "./socket.js";
 
 let exports_cache;
 
@@ -10,13 +18,13 @@ const initExports = (env) => {
           const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
           return await response.text();
         }),
-        tcp: new WebAssembly.Suspending(async (host, port, request) => {
-          try {
-            return await tcpExchange(host, port, request);
-          } catch (error) {
-            return "TCP_ERROR: " + String(error?.message ?? error);
-          }
-        }),
+        socket_connect: new WebAssembly.Suspending(socketConnect),
+        socket_write: new WebAssembly.Suspending(socketWrite),
+        socket_read: new WebAssembly.Suspending(socketRead),
+        socket_start_tls: new WebAssembly.Suspending(socketStartTls),
+        socket_close: socketClose,
+        socket_set_timeout: socketSetTimeout,
+        socket_error: socketError,
       },
     },
     instance = new WebAssembly.Instance(WASM_MODULE, imports),

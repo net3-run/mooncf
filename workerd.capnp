@@ -13,6 +13,8 @@ const config :Workerd.Config = (
           (name = "index.js", esModule = embed "src/worker/index.js"),
           (name = "wasm.js", esModule = embed "src/worker/wasm.js"),
           (name = "tcp.js", esModule = embed "src/worker/tcp.js"),
+          (name = "bytes.js", esModule = embed "src/worker/bytes.js"),
+          (name = "socket.js", esModule = embed "src/worker/socket.js"),
           (name = "mooncf.wasm", wasm = embed "_build/mooncf.wasm")
         ],
         bindings = [
