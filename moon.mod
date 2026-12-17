@@ -4,7 +4,7 @@ version = "0.1.0"
 readme = "README.md"
 license = "MIT"
 repository = "https://github.com/net3-run/mooncf"
-description = "MoonBit wasm-gc PostgreSQL Wire v3 and Valkey RESP3 clients for Cloudflare Workers"
+description = "Cloudflare Workers MoonBit toolkit: cfpg PostgreSQL Wire v3, cfvk Valkey RESP3, cfcore shared runtime/socket/crypto, and mooncf demo worker"
 preferred_target = "wasm-gc"
 
 import {

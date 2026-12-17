@@ -1,144 +1,102 @@
-# mooncf 目录与模块规划
+# mooncf 架构与目录规划
 
-本文件固定第二阶段的模块边界、目录职责与落地顺序。原则是：**协议实现与 Cloudflare 宿主解耦，JS 侧只做薄胶水，MoonBit 侧承担编解码、状态机与人体工学 API，生成代码统一放到 `tool/`**。
+本工程是面向 Cloudflare Workers / `workerd` 的 MoonBit `wasm-gc` 工作区。原则：**协议实现与 Cloudflare 宿主解耦、公共底层独立复用、JS 侧只做薄胶水、生成代码统一由 `tool/` 产生**。
 
-## 一、目标目录
+## 一、工作区与目录结构
 
 ```text
 mooncf/
-├── src/                          # MoonBit 库与 Worker 入口
-│   ├── moon.pkg                  # 根包：foreign_library，导出演示函数
-│   ├── app.mbt                   # Worker 演示导出入口（hello/analyze/pg/valkey）
-│   ├── text/                     # 基线示例：零拷贝字符串
-│   ├── fetch/                    # 基线示例：JSPI fetch
-│   ├── tcp/                      # 基线示例：单次 TCP 文本交换
-│   ├── rt/                       # 最小 MoonBit 异步运行时：run/spawn/join/yield
-│   ├── socket/                   # 传输层：Transport 抽象 + Cloudflare connect() 绑定
-│   │   ├── moon.pkg
-│   │   ├── transport.mbt         # Transport trait、Bytes 读写缓冲、超时与错误
-│   │   ├── codec.mbt             # Bytes 与宿主二进制字符串(每字节一个 code unit)互转
-│   │   └── cf.mbt                # env.socket_* 宿主导入封装
-│   ├── pg/                       # PostgreSQL Wire Protocol v3 客户端
-│   │   ├── moon.pkg
-│   │   ├── wire.mbt              # 帧解析、长度与协议常量
-│   │   ├── encode.mbt            # Startup/SSLRequest/Parse/Bind/Execute/Simple Query
-│   │   ├── decode.mbt            # RowDescription/DataRow/ErrorResponse/Notice
-│   │   ├── auth.mbt              # Cleartext/MD5/SCRAM-SHA-256
-│   │   ├── type.mbt              # OID 与值类型解码、自定义 type map
-│   │   └── client.mbt            # connect/query/exec/transaction/close
-│   ├── valkey/                   # Valkey / Redis RESP2/3 客户端
-│   │   ├── moon.pkg
-│   │   ├── resp.mbt              # Resp 值类型与公共错误
-│   │   ├── encode.mbt            # 命令数组编码（二进制安全）
-│   │   ├── decode.mbt            # 流式增量解析（拆包/粘包）
-│   │   ├── client.mbt            # connect/HELLO/AUTH/SELECT/cmd/pipeline/tx
-│   │   ├── cmd.mbt               # 手写核心命令（get/set/del/expire/incr/...）
-│   │   └── cmd_generated.mbt     # tool/gen_valkey.mjs 生成的命令包装
-│   ├── demo/                     # Worker 演示业务，按协议拆分
-│   │   ├── moon.pkg
-│   │   ├── pg_demo.mbt
-│   │   ├── valkey_demo.mbt
-│   │   └── cache_demo.mbt        # Redis -> PG -> 回写缓存
-│   └── worker/                   # JS 宿主胶水
-│       ├── index.js              # 路由分发
-│       ├── wasm.js               # JSPI promising/Suspending 包装
-│       ├── socket.js             # connect()/startTls()/读写流/超时
-│       ├── tcp.js                # 兼容旧 /tcp 示例
-│       └── upstream.js
-├── tool/                         # 代码生成脚本
-│   ├── gen_valkey.mjs            # Valkey 命令定义 -> src/valkey/cmd_generated.mbt
-│   ├── gen_pg_types.mjs          # PG OID/错误码表 -> src/pg/type_generated.mbt
-│   └── README.md
-├── test/                         # 集成测试
-│   ├── pg.test.js                # workerd + 本地 PostgreSQL 容器
-│   ├── valkey.test.js            # workerd + 本地 Valkey 容器
-│   └── cache.test.js             # PG + Valkey 联动
+├── moon.work                     # MoonBit 工作区：根模块 + cfcore + cfpg + cfvk
+├── moon.mod                      # 根模块 3tieto/mooncf（演示 Worker 与基线示例）
+├── cfcore/                       # 公共底层模块 3tieto/cfcore
+│   ├── moon.mod
+│   ├── rt/                       # 最小异步运行时
+│   ├── socket/                   # Transport trait + cloudflare:sockets 绑定 + latin1 字节桥
+│   ├── codec/                    # base64 / hex 与 CodecError
+│   └── crypto/                   # SHA-256/HMAC/PBKDF2/random/SASLprep 与 MD5
+├── cfpg/                         # PostgreSQL 客户端模块 3tieto/cfpg（根包 @cfpg）
+│   ├── moon.mod
+│   ├── moon.pkg
+│   ├── wire.mbt / encode.mbt / decode.mbt / auth.mbt / client.mbt
+│   └── type_generated.mbt        # tool/gen_pg_types.mjs 生成
+├── cfvk/                         # Valkey RESP3 客户端模块 3tieto/cfvk（根包 @cfvk）
+│   ├── moon.mod
+│   ├── moon.pkg
+│   ├── resp.mbt / encode.mbt / decode.mbt / client.mbt
+│   ├── cmd.mbt / collections.mbt / pipeline.mbt
+│   └── cmd_generated.mbt         # tool/gen_valkey.mjs 生成
+├── src/                          # 根模块：Worker foreign_library、演示与基线示例
+│   ├── moon.pkg / app.mbt
+│   ├── text/ / fetch/ / tcp/
+│   ├── demo/                     # pg_demo / valkey_demo / cache_demo
+│   └── worker/                   # JS 宿主胶水（index/wasm/socket/crypto/bytes/tcp/upstream）
+├── tool/                         # 代码生成脚本与 JSON 规格
+├── test/                         # workerd + 真实 Valkey / PostgreSQL / cache 集成测试
 ├── lib/                          # Bun 构建、workerd、Cloudflare API 工具
-├── issue/
-│   ├── todo/                     # 细粒度待办，一项一提交
-│   └── done/                     # 完成后移入
-├── doc/
-│   ├── architecture.md           # 本文件
-│   └── mooncf-hackathon2026-proposal.md
-├── i18n/                         # 多语言 README
-└── build.js / dev.js / test.js / dist.js
+├── issue/{todo,done}/            # 细粒度待办
+├── doc/architecture.md
+└── i18n/
 ```
 
 ## 二、模块边界
 
-### 1. `src/rt`：MoonBit 异步运行时
+### 1. `3tieto/cfcore`
 
-MoonBit `wasm-gc` 没有内置事件循环，但语言层 `async fn` 与 `%async.suspend` 可用。`rt` 提供最小调度器：
+- `rt`：在 `wasm-gc` 上提供最小协程调度器（`run` / `run_noraise` / `spawn_task` / `Task::wait` / `pause`）。
+- `socket`：`Transport` trait 与 `CfTransport`；`TlsMode` 支持 `Off` / `On` / `StartTls`；错误统一为 `SocketError`。协议层只依赖抽象传输。
+- `codec`：纯 MoonBit 的 base64/hex 编解码，失败统一抛 `CodecError`。
+- `crypto`：宿主 WebCrypto 包装（SHA-256/HMAC/PBKDF2/随机数/SASLprep）与纯 MoonBit MD5；`md5_hex` 复用 `codec.hex_encode`。
 
-- `run(f : async () -> X) -> X`：同步入口，驱动到完成。
-- `spawn(f) -> Task[X]`、`Task::join`、`yield`：协程调度。
-- 宿主 I/O 仍走 JSPI：MoonBit 侧看起来是同步调用，V8 在 `WebAssembly.Suspending` 边界挂起并恢复整个 Wasm 栈。
-- 上层 `pg` 与 `valkey` 的公开 API 统一写成 `async fn`，用户可自然使用 `let conn = @pg.connect(...)` 等写法，并能在同一异步函数内串联 Redis 与 PostgreSQL。
+### 2. `3tieto/cfpg`
 
-### 2. `src/socket`：二进制传输层
+- `wire`：5 字节帧头增量解析、协议常量。
+- `encode`：`SSLRequest`、`StartupMessage`、Simple Query、Extended Query（Parse/Bind/Describe/Execute/Sync）。
+- `auth`：Cleartext、MD5、SCRAM-SHA-256。
+- `decode`：RowDescription/DataRow/Error/Notice/Notification 与 OID 类型映射。
+- `client`：`connect`、`query`、`exec`、`query_one`、`query_scalar`、事务与关闭。
+- 只依赖 `3tieto/cfcore/socket`、`codec`、`crypto`，不依赖根演示模块。
 
-- `Transport` trait 暴露 `write`、`read`、`start_tls`、`close`、`is_closed`，协议层只依赖该抽象。
-- Cloudflare 实现 `CfTransport` 调用 `env.socket_*` 宿主导入。
-- 二进制桥接采用 JS String Builtins：每个字节映射成一个 UTF-16 code unit 的字符串。MoonBit 侧用 `unsafe_get`/`String::from_array` 零额外编码转换，JS 侧用分块 `String.fromCharCode.apply` 与 `charCodeAt` 写回 `Uint8Array`。
-- 宿主能力：`connect({hostname, port}, {secureTransport})`、`socket.opened`、`socket.startTls()`、`writable`/`readable` 读写器、空闲超时与关闭清理。
-- 错误统一转成 `SocketError`，不把 JS 异常直接泄漏到协议层。
+### 3. `3tieto/cfvk`
 
-### 3. `src/valkey`：RESP3 客户端
+- `resp`/`encode`/`decode`：RESP3 值模型、命令编码与增量流式解码（任意拆包/粘包、长度与深度限制）。
+- `client`：`connect` 完成 `HELLO 3`（可选 `AUTH`/`SETNAME`/`SELECT`）。
+- `cmd`、`collections`、`pipeline`：KV、Hash/List/Set/ZSet/SCAN、Pipeline、`MULTI`/`EXEC`。
+- 只依赖 `3tieto/cfcore/socket`；**仅支持 RESP3**。
 
-- `encode`：命令数组一次性写入可复用缓冲，字符串按 UTF-8 编码，字节参数二进制安全。
-- `decode`：增量状态机，能处理任意拆包、粘包、嵌套数组、Map/Set/Push/Verbatim/BlobError。
-- `client`：`connect` 完成 `HELLO 3`（可选 `AUTH`、`SETNAME`、`SELECT`），支持单命令、Pipeline、`MULTI`/`EXEC`、关闭。
-- `cmd.mbt`：核心常用命令手写，保证可读性与人体工学。
-- `cmd_generated.mbt`：由 `tool/gen_valkey.mjs` 从 Valkey 命令定义生成令牌常量与命令构造器，避免手写大量重复参数校验。
+### 4. 根模块 `3tieto/mooncf`
 
-### 4. `src/pg`：PostgreSQL Wire v3 客户端
+- `src/` 为 `foreign_library` 根包，导出 Worker 演示函数；`src/demo` 组合 `cfpg` 与 `cfvk` 实现 `/pg`、`/valkey`、`/cache`。
+- `src/worker` 是 JS 薄胶水：`socket.js`（`connect()`/`startTls()`/读写/超时）、`crypto.js`（WebCrypto）、`bytes.js`（二进制桥）、`wasm.js`（JSPI 包装并导入 `cfcore` 的 `env.socket_*` 与 `env.crypto_*`）。
 
-- `wire`：5 字节帧头解析（支持跨 chunk 拼接）、协议常量。
-- `encode`：`SSLRequest`、`StartupMessage`、Simple Query、Extended Query（`Parse`/`Bind`/`Describe`/`Execute`/`Sync`）与事务语句。
-- `auth`：Cleartext、MD5、SCRAM-SHA-256。PBKDF2/HMAC/SHA-256 与随机数由宿主 WebCrypto 导入，MoonBit 负责报文、nonce、proof 与服务端签名校验。
-- `decode`：`RowDescription`、`DataRow`、`ErrorResponse`、`NoticeResponse`、`NotificationResponse`。按 OID 解码 Bool/Int2/Int4/Int8/Float4/Float8/Text/Bytea/JSON，保留自定义 type map 扩展点。
-- `client`：`connect`、`query`（参数化）、`exec`、`transaction`、`close`。
-
-### 5. `src/worker`：JS 薄胶水
-
-- `socket.js`：实现 `connect()` 长连接句柄、`write`/`read`/`startTls`/`close`，所有异步函数用 `WebAssembly.Suspending` 包装。
-- `wasm.js`：实例化 wasm，按导出函数决定 `WebAssembly.promising` 包装。
-- `index.js`：保留基线路由，新增 `/pg`、`/valkey`、`/cache` 演示路由。
-
-### 6. `tool`：代码生成
-
-- `tool/gen_valkey.mjs`：读取 Valkey 命令 JSON 或内置精简命令表，生成 `cmd_generated.mbt` 与校验摘要；输出文件头标注 `GEN BY tool/gen_valkey.mjs`，支持 `--check` 检测漂移。
-- `tool/gen_pg_types.mjs`：生成 OID 与错误字段常量，避免魔术数字散落。
-- 生成脚本只依赖 Bun 标准库，可离线运行，生成结果提交入库。
-
-## 三、数据流
+## 三、依赖与数据流
 
 ```text
-Worker JS
-  └── src/worker/index.js
-        └── wasm.wasm (MoonBit)
-              ├── src/demo/valkey_demo.mbt
-              │     └── src/valkey (RESP 编解码 + async client)
-              │           └── src/socket (Transport trait)
-              │                 └── env.socket_*  [JSPI Suspending]
-              │                       └── src/worker/socket.js
-              │                             └── cloudflare:sockets connect()
-              ├── src/demo/pg_demo.mbt
-              │     └── src/pg (Wire 编解码 + auth + async client)
-              │           └── src/socket
-              └── src/demo/cache_demo.mbt
-                    └── valkey + pg 顺序组合
+mooncf Worker
+  ├── src/worker/{index,wasm,socket,crypto,bytes}.js
+  └── mooncf.wasm
+        ├── src/demo/{pg_demo,valkey_demo,cache_demo}.mbt
+        │     ├── cfpg (@cfpg) ──┐
+        │     ├── cfvk (@cfvk) ──┼──> cfcore/{socket,rt,codec,crypto}
+        │     └── cache_demo ────┘          └── env.socket_* / env.crypto_* [JSPI Suspending]
+        └── src/{text,fetch,tcp}/
 ```
 
-## 四、发布形态
+## 四、生成代码
 
-- MoonBit 侧：以 `mooncf` 模块发布到 mooncakes.io，用户依赖后可 `import { "mooncf/pg" @pg }`、`mooncf/valkey`、`mooncf/socket`、`mooncf/rt`。
-- JS 宿主侧：提供 `src/worker/socket.js` 等胶水文件与 `README` 集成说明；演示 Worker 通过 `./dist.js` 发布并验证。
-- 版本与文档：README、`i18n/zh/README.md`、`doc/architecture.md` 与示例保持同步。
+- `tool/gen_valkey.mjs`：`tool/valkey_commands.json` -> `cfvk/cmd_generated.mbt`。
+- `tool/gen_pg_types.mjs`：`tool/pg_types.json` -> `cfpg/type_generated.mbt`。
+- 生成文件头标注 `GEN BY ... , DON'T EDIT`，脚本支持 `--check`，`./test.js` 校验漂移。
 
-## 五、迭代规则
+## 五、发布形态
 
-1. `issue/todo/NN-*.md` 每个文件是一项可在一次小提交内完成的待办。
-2. 每完成一项：实现与测试通过，移动文件到 `issue/done/`，单独 commit。
-3. 每项都要求 `moon check --target wasm-gc` 通过，涉及协议的必须有单元测试，涉及宿主的必须有本地 `workerd` 集成测试。
-4. 生成文件必须可由 `tool/` 脚本复现，禁止手改生成文件。
+- `3tieto/cfcore@0.1.0`：公共底层包（`rt`/`socket`/`codec`/`crypto`）。
+- `3tieto/cfpg@0.1.0`：PostgreSQL 客户端。
+- `3tieto/cfvk@0.1.0`：Valkey RESP3 客户端。
+- `3tieto/mooncf`：演示 Worker 与完整示例；`./dist.js` 发布到 Cloudflare 并线上校验。
+- 宿主胶水（`src/worker/*.js`）随仓库提供，使用库时需按 `cfcore/README.md` 的导入表配置。
+
+## 六、迭代规则
+
+1. `issue/todo/NN-*.md` 每个文件是一小步，独立提交，完成后移入 `issue/done/`。
+2. 每步要求 `moon check --target wasm-gc`、`moon test --target wasm-gc` 通过；协议相关补单测，宿主相关跑 `./test.js` 与真实服务集成。
+3. 生成文件必须可由 `tool/` 脚本复现。

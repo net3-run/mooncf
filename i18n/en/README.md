@@ -1,8 +1,13 @@
 # mooncf
 
-A minimal practical project for MoonBit `wasm-gc` with standalone `workerd`. Currently supports HTTP routing, zero-copy strings via JS String Builtins, asynchronous `fetch` with JSPI, and `cloudflare:sockets` TCP connections. After optimization, the `.wasm` size is 4.0 KB (1.8 KB after Brotli compression).
+A MoonBit `wasm-gc` toolkit and demo Worker for Cloudflare Workers / `workerd`. The repository is organized as a MoonBit workspace with independently publishable modules:
 
-Building on this baseline, the next step is to encapsulate native PostgreSQL (Wire Protocol v3) and Redis (RESP2 / RESP3) connection libraries for MoonBit `wasm-gc`, built on Cloudflare `connect()`.
+- **`cfcore`** (`3tieto/cfcore`): shared low-level module — `rt` minimal async runtime, `socket` (`cloudflare:sockets` binary transport + JSPI bridge), `codec` (base64/hex), and `crypto` (SHA-256/HMAC/PBKDF2/MD5 with WebCrypto bridge).
+- **`cfpg`** (`3tieto/cfpg`): PostgreSQL Wire Protocol v3 client with Cleartext/MD5/SCRAM-SHA-256, parameterized Extended Query, transactions, and OID type decoding.
+- **`cfvk`** (`3tieto/cfvk`): Valkey / Redis client speaking **RESP3 only**, with incremental decoder, KV/collection commands, pipeline, and `MULTI`/`EXEC`.
+- **`mooncf`** (`3tieto/mooncf`): demo Worker (`/pg`, `/valkey`, `/cache`) and baseline examples (zero-copy JS String Builtins, JSPI `fetch`, `cloudflare:sockets` TCP).
+
+The full demo wasm is about 136.8 KB after `moon-wasm-opt` (Brotli 48.4 KB).
 
 ## 1. Background
 
@@ -55,29 +60,38 @@ flowchart TD
 
 ### Directory Listing
 
-**MoonBit source code (`src/`)**
+**Workspace modules**
 
-- `src/moon.pkg`: Root package configuration, declaring the `foreign_library` type and `wasm-gc` linkage options
-- `src/app.mbt`: Exports `hello` / `analyze` / `fetch_summary` / `tcp_exchange`
-- `src/text/`: `text.mbt` and `moon.pkg`, string concatenation and Unicode analysis
-- `src/fetch/`: `fetch.mbt` and `moon.pkg`, imports `env.fetch` and returns response summaries
-- `src/tcp/`: `tcp.mbt` and `moon.pkg` — imports `env.tcp` and returns a TCP response summary
+- `moon.work`: MoonBit workspace manifest linking the root app module and library modules
+- `cfcore/` (`3tieto/cfcore`): shared low-level module
+  - `cfcore/rt/`: minimal async runtime (`run`, `run_noraise`, `spawn_task`, `Task::wait`, `pause`)
+  - `cfcore/socket/`: `Transport` trait, `CfTransport`, `TlsMode`, timeouts, latin1 byte bridge
+  - `cfcore/codec/`: `base64_encode`/`base64_decode`, `hex_encode`/`hex_decode`, `CodecError`
+  - `cfcore/crypto/`: WebCrypto-backed `sha256` / `hmac_sha256` / `pbkdf2_sha256` / `random_bytes` / `normalize_password` and pure MoonBit `md5_hex`
+- `cfpg/` (`3tieto/cfpg`): PostgreSQL Wire Protocol v3 module (root package `@cfpg`)
+  - `wire.mbt`, `encode.mbt`, `decode.mbt`, `auth.mbt`, `client.mbt`, `type_generated.mbt`
+- `cfvk/` (`3tieto/cfvk`): Valkey RESP3 module (root package `@cfvk`)
+  - `resp.mbt`, `encode.mbt`, `decode.mbt`, `client.mbt`, `cmd.mbt`, `collections.mbt`, `pipeline.mbt`, `cmd_generated.mbt`
+- `src/` (root module `3tieto/mooncf`): Worker foreign-library package, demo logic, and baseline examples
+  - `src/app.mbt`: exported Worker functions
+  - `src/text/`, `src/fetch/`, `src/tcp/`: baseline examples
+  - `src/demo/`: `pg_demo.mbt`, `valkey_demo.mbt`, `cache_demo.mbt`
 
-**Worker Host Layer (`src/worker/`)**
+**Worker host glue (`src/worker/`)**
 
 - `src/worker/index.js`: `workerd` entry point and HTTP routing
-- `src/worker/wasm.js`: instantiates the Wasm module and wraps `fetch` / `tcp` with JSPI
-- `src/worker/tcp.js`: read/write implementation over `cloudflare:sockets` `connect()`
-- `src/worker/upstream.js`: upstream Worker with a `scheduler.wait()` delay
+- `src/worker/wasm.js`: instantiates wasm and wraps host `env.*` imports with JSPI
+- `src/worker/socket.js`: `cloudflare:sockets` `connect()` / `startTls()` / read / write / timeout bridge
+- `src/worker/crypto.js`: WebCrypto SHA-256 / HMAC / PBKDF2 / random / SASLprep bridge
+- `src/worker/bytes.js`: binary string <-> `Uint8Array` helper
+- `src/worker/tcp.js`, `src/worker/upstream.js`: baseline TCP and upstream fetch demos
 
-**Configuration and Scripts (root directory and `lib/`)**
+**Configuration and scripts**
 
-- `workerd.capnp`: standalone local `workerd` configuration
-- `moon.mod`, `package.json`: MoonBit module and Bun dependency manifests
-- `build.js` / `lib/build.js`: compiles MoonBit, applies `moon-wasm-opt` compression, and reports Brotli size statistics
-- `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`: static import checks and `workerd` integration tests
-- `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`: launches a local `workerd` and a TCP echo service
-- `dist.js` / `lib/cloudflare.js`: uploads the Worker via the Cloudflare API and runs live verification
+- `moon.mod`, `moon.work`, `cfcore/moon.mod`, `cfpg/moon.mod`, `cfvk/moon.mod`: module and workspace manifests
+- `tool/gen_valkey.mjs` -> `cfvk/cmd_generated.mbt`; `tool/gen_pg_types.mjs` -> `cfpg/type_generated.mbt`
+- `workerd.capnp`, `build.js` / `lib/build.js`, `test.js` / `lib/*`, `dev.js`, `dist.js`
+- `test/`: workerd + real Valkey / PostgreSQL / cache integration tests
 
 ### Toolchain Versions
 
@@ -393,7 +407,7 @@ Two categories of passes must not be enabled: `--gto` / `--remove-unused-types` 
 
 #### Automated Testing and Deployment
 
-`./test.js` performs three verification steps in sequence: build and verify size reduction, statically check the five `wasm:js-string` exports and the `wasm:js/string-constants` constants, then start `workerd` along with a local TCP echo service and run all HTTP/JSPI/TCP test cases in `lib/cases.js`.
+`./test.js` runs build and size checks, static `wasm:js-string` checks, 46 MoonBit unit tests, the byte bridge test, generated-file drift checks, baseline `workerd` route tests, and real Valkey / PostgreSQL / cache integration tests when those local services are reachable (marked skipped otherwise). There are 19 checks in total.
 
 Live deployment is handled by `./dist.js` and `lib/cloudflare.js` calling the Cloudflare Workers REST API v4 directly, with no need to install `wrangler`. Before deploying, export `CF_ID` and `CF_TOKEN` in `~/.config/token/cf.js` (or specify a path via `CF_CONFIG`):
 
@@ -417,37 +431,42 @@ After running `./dist.js`, the script recompiles and optimizes the `.wasm`, uplo
 
 ## 5. PostgreSQL and Valkey Client Libraries
 
-Current version `0.1.0` (Git tag `v0.1.0`), released under the MIT license and available on mooncakes:
+### Package Layout and Installation
+
+The workspace splits into independently published mooncakes modules (`0.1.0` for the library modules):
 
 ```sh
-moon add 3tieto/mooncf
+moon add 3tieto/cfpg   # PostgreSQL client
+moon add 3tieto/cfvk   # Valkey RESP3 client
+moon add 3tieto/cfcore # shared low-level layer (also pulled in transitively)
 ```
 
-Import the packages you need in `moon.pkg`:
+Import what you need in `moon.pkg`:
 
 ```
 import {
-  "3tieto/mooncf/src/pg" @pg,
-  "3tieto/mooncf/src/valkey" @valkey,
-  "3tieto/mooncf/src/socket" @socket,
-  "3tieto/mooncf/src/rt" @rt,
+  "3tieto/cfpg" @pg,
+  "3tieto/cfvk" @valkey,
+  "3tieto/cfcore/rt" @rt,
+  "3tieto/cfcore/socket" @socket,
+  "3tieto/cfcore/codec" @codec,
+  "3tieto/cfcore/crypto" @crypto,
 }
 ```
 
-- Package docs: https://mooncakes.io/docs/3tieto/mooncf
+- `cfpg`: https://mooncakes.io/docs/3tieto/cfpg
+- `cfvk`: https://mooncakes.io/docs/3tieto/cfvk
+- `cfcore`: https://mooncakes.io/docs/3tieto/cfcore
 - Demo Worker: https://mooncf-app.5kk.workers.dev
 
-On top of the baseline, the project is split into reusable MoonBit packages (package paths use the `src/` prefix):
-
-| Package | Responsibility |
+| Module / package | Responsibility |
 | --- | --- |
-| `mooncf/rt` | Minimal async runtime: `run` / `run_noraise` / `spawn_task` / `Task::wait` / `pause` |
-| `mooncf/socket` | Long-lived binary transport: `Transport` trait, `CfTransport`, timeouts, TLS upgrade |
-| `mooncf/pg` | PostgreSQL Wire Protocol v3: `StartupMessage`, `SSLRequest`, Cleartext / MD5 / SCRAM-SHA-256, Simple/Extended Query, transactions, OID type decoding |
-| `mooncf/valkey` | Valkey / Redis client, RESP3 only: incremental decoder, `HELLO 3`, KV/Hash/List/Set/ZSet/SCAN, Pipeline, `MULTI` / `EXEC` |
-| `mooncf/demo` | Worker demo logic: `/pg`, `/valkey`, `/cache` |
-| `src/worker/socket.js` / `crypto.js` / `bytes.js` | Thin Cloudflare `connect()` and WebCrypto glue exposed to wasm through JSPI |
-| `tool/gen_valkey.mjs` / `gen_pg_types.mjs` | Generate MoonBit command builders and OID/error field constants from JSON specs |
+| `3tieto/cfcore` (`rt`, `socket`, `codec`, `crypto`) | Reusable low-level layer: async runtime, Cloudflare `sockets` transport, base64/hex, SHA-256/HMAC/PBKDF2/MD5, random/SASLprep |
+| `3tieto/cfpg` (`@cfpg`) | PostgreSQL Wire Protocol v3 client: Startup/SSLRequest, Cleartext/MD5/SCRAM-SHA-256, Extended Query, transactions, OID type decoding |
+| `3tieto/cfvk` (`@cfvk`) | Valkey / Redis RESP3-only client: incremental decoder, `HELLO 3`, KV/Hash/List/Set/ZSet/SCAN, Pipeline, `MULTI`/`EXEC` |
+| `3tieto/mooncf` (`src/demo`) | Demo Worker logic: `/pg`, `/valkey`, `/cache` plus baseline examples |
+| `src/worker/socket.js` / `crypto.js` / `bytes.js` | Thin host glue exposed to wasm through JSPI |
+| `tool/gen_valkey.mjs` / `gen_pg_types.mjs` | Generate `cfvk/cmd_generated.mbt` and `cfpg/type_generated.mbt` |
 
 ### Async Model
 
@@ -502,7 +521,7 @@ let tx = @valkey.transaction(conn, [
 ])
 ```
 
-Valkey support is RESP3 only. Command builders in `src/valkey/cmd_generated.mbt` are generated by `tool/gen_valkey.mjs` from `tool/valkey_commands.json`.
+Valkey support is RESP3 only. Command builders in `cfvk/cmd_generated.mbt` are generated by `tool/gen_valkey.mjs` from `tool/valkey_commands.json`.
 
 ### Cache-Aside Demo
 
@@ -520,14 +539,14 @@ Valkey support is RESP3 only. Command builders in `src/valkey/cmd_generated.mbt`
 ### Codegen and Tests
 
 ```sh
-bun tool/gen_valkey.mjs            # generate src/valkey/cmd_generated.mbt
-bun tool/gen_pg_types.mjs          # generate src/pg/type_generated.mbt
+bun tool/gen_valkey.mjs            # generate cfvk/cmd_generated.mbt
+bun tool/gen_pg_types.mjs          # generate cfpg/type_generated.mbt
 bun tool/gen_valkey.mjs --check    # verify generated files are up to date
 ```
 
 `./test.js` now runs build, wasm static import checks, 46 MoonBit unit tests, the byte bridge test, generated-file drift checks, baseline workerd route tests, and integration tests against local Valkey / PostgreSQL when reachable (explicitly marked skipped when services are not running). Integration settings: `VALKEY_HOST`, `VALKEY_PORT` (default `127.0.0.1:22100`), `PG_HOST`, `PG_PORT` (default `127.0.0.1:25432`), `PG_DATABASE`, `PG_USER`, `PG_PASSWORD`.
 
-Current full demo wasm is about 136.7 KB after `moon-wasm-opt` (Brotli 48.4 KB), including PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and all demo routes.
+Current full demo wasm is about 136.8 KB after `moon-wasm-opt` (Brotli 48.4 KB), including PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and all demo routes.
 
 Local loopback measurements (2026-12-17, workerd 2026-12-16, Redis 8.10.2, PostgreSQL 19.0, 5 runs):
 

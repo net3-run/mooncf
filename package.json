@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "description": "MoonBit wasm-gc PostgreSQL Wire v3 and Valkey RESP3 clients for Cloudflare Workers",
+  "description": "Cloudflare Workers MoonBit toolkit: cfpg PostgreSQL Wire v3, cfvk Valkey RESP3, cfcore shared runtime/socket/crypto, and mooncf demo worker",
   "scripts": {
     "build": "bun run build.js",
     "dev": "bun run dev.js",
@@ -13,5 +13,15 @@
   },
   "devDependencies": {
     "workerd": "1.20261216.1"
-  }
+  },
+  "keywords": [
+    "moonbit",
+    "wasm-gc",
+    "cloudflare-workers",
+    "workerd",
+    "postgresql",
+    "valkey",
+    "redis",
+    "resp3"
+  ]
 }
