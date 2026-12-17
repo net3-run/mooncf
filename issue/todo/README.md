@@ -8,7 +8,7 @@
 | 02 | [MoonBit 异步运行时 `src/rt`](../done/02-rt.md) | 已完成 |
 | 03 | [JS 侧 `connect()` 长连接胶水](../done/03-js-socket.md) | 已完成 |
 | 04 | [MoonBit 传输层 `src/socket`](../done/04-moonbit-socket.md) | 已完成 |
-| 05 | [RESP 编解码基础类型](05-resp-codec.md) | 待办 |
+| 05 | [RESP 编码与基础类型](../done/05-resp-codec.md) | 已完成 |
 | 06 | [RESP 增量流式解析器](06-resp-stream.md) | 待办 |
 | 07 | [Valkey 握手与连接生命周期](07-valkey-handshake.md) | 待办 |
 | 08 | [Valkey 核心 KV 命令](08-valkey-kv.md) | 待办 |
