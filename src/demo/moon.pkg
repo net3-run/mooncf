@@ -1,6 +1,7 @@
 pkgtype(kind: "library")
 
 import {
+  "moonbitlang/core/encoding/utf8" @utf8,
   "3tieto/cfcore/rt" @rt,
   "3tieto/cfcore/socket" @socket,
   "3tieto/cfcore/codec" @codec,

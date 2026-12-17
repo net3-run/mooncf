@@ -127,3 +127,51 @@ pub fn query(
     response
   })
 }
+
+///|
+pub fn pg_version(
+  host : String,
+  port : Int32,
+  database : String,
+  user : String,
+  password : String,
+  tls_mode : Int32,
+) -> String {
+  @rt.run_noraise(() => {
+    let mode = if tls_mode == 1 {
+      @socket.TlsMode::StartTls
+    } else if tls_mode == 2 {
+      @socket.TlsMode::On
+    } else {
+      @socket.TlsMode::Off
+    }
+    let client = @pg.connect(
+      host,
+      port=port,
+      database=database,
+      user=Some(user),
+      password=Some(password),
+      tls=mode,
+      connect_timeout_ms=5000,
+      timeout_ms=5000,
+      application_name=Some("mooncf-demo"),
+    ) catch {
+      @pg.PgServerError(err) => return "PG_SERVER_ERROR: " + err.message + " (" + err.code + ")"
+      @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: " + msg
+      @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: " + msg
+      @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: " + msg
+    }
+    defer client.close()
+    try {
+      match client.query_scalar("SELECT version()") {
+        Some(value) => pg_value_text(value)
+        None => "<nil>"
+      }
+    } catch {
+      @pg.PgServerError(err) => "PG_SERVER_ERROR: " + err.message + " (" + err.code + ")"
+      @pg.PgAuthError(msg) => "PG_AUTH_ERROR: " + msg
+      @pg.PgTransportError(msg) => "PG_TRANSPORT_ERROR: " + msg
+      @pg.PgProtocolFailure(msg) => "PG_PROTOCOL_ERROR: " + msg
+    }
+  })
+}

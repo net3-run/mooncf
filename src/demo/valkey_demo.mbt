@@ -220,3 +220,29 @@ pub fn pipeline(
     }
   })
 }
+
+///|
+pub fn valkey_version(
+  host : String,
+  port : Int32,
+  username : String,
+  password : String,
+  tls_mode : Int32,
+) -> String {
+  @rt.run_noraise(() => {
+    let client = connect_client(host, port, 3000, username, password, tls_mode) catch {
+      @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
+    }
+    defer client.close()
+    let resp = client.cmd_text(["INFO", "server"]) catch {
+      @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
+    }
+    match resp.as_bytes() {
+      Some(bytes) => @utf8.decode_lossy(bytes)
+      None => match resp.as_text() {
+        Some(text) => text
+        None => "UNEXPECTED_REPLY"
+      }
+    }
+  })
+}

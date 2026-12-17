@@ -54,6 +54,16 @@ const STATUS_OK = 200,
       output = await fn();
     return { output, elapsed_ms: Math.round(performance.now() - started) };
   },
+  infoField = (text, names) => {
+    for (const line of String(text).split(/\r?\n/)) {
+      const sep = line.indexOf(":");
+      if (sep <= 0) continue;
+      const key = line.slice(0, sep);
+      if (names.includes(key)) return line.slice(sep + 1).trim();
+    }
+    return "";
+  },
+  outputError = (text, prefix) => (String(text).startsWith(prefix) ? String(text) : null),
   valkeyRun = async (params, env, fn, default_key) => {
     const vk = valkeyParams(params, env),
       key = paramStr(params, "key", default_key),
@@ -151,6 +161,76 @@ const route = async (request, env, url) => {
         tls_mode: pg.tls_mode,
         output,
         elapsed_ms,
+      });
+    }
+    case "/pg-version": {
+      const pg = pgParams(params, env),
+        { output, elapsed_ms } = await timed(() =>
+          ex.pgVersion(pg.host, pg.port, pg.database, pg.user, pg.password, pg.tls_mode),
+        ),
+        error = outputError(output, "PG_");
+      return json({
+        ok: !error,
+        host: pg.host,
+        port: pg.port,
+        database: pg.database,
+        tls_mode: pg.tls_mode,
+        version: error ? "" : output,
+        error,
+        elapsed_ms,
+      });
+    }
+    case "/valkey-version": {
+      const vk = valkeyParams(params, env),
+        { output, elapsed_ms } = await timed(() =>
+          ex.valkeyVersion(vk.host, vk.port, vk.username, vk.password, vk.tls_mode),
+        ),
+        error = outputError(output, "VALKEY_ERROR");
+      return json({
+        ok: !error,
+        host: vk.host,
+        port: vk.port,
+        tls_mode: vk.tls_mode,
+        version: error ? "" : infoField(output, ["valkey_version", "redis_version"]),
+        mode: error ? "" : infoField(output, ["redis_mode", "server_mode", "mode"]),
+        error,
+        elapsed_ms,
+      });
+    }
+    case "/db-version": {
+      const pg = pgParams(params, env),
+        vk = valkeyParams(params, env);
+      const [pg_result, vk_result] = await Promise.all([
+        timed(() => ex.pgVersion(pg.host, pg.port, pg.database, pg.user, pg.password, pg.tls_mode)),
+        timed(() => ex.valkeyVersion(vk.host, vk.port, vk.username, vk.password, vk.tls_mode)),
+      ]);
+      const pg_error = outputError(pg_result.output, "PG_"),
+        vk_error = outputError(vk_result.output, "VALKEY_ERROR");
+      return json({
+        ok: !pg_error && !vk_error,
+        postgres: {
+          host: pg.host,
+          port: pg.port,
+          database: pg.database,
+          tls_mode: pg.tls_mode,
+          version: pg_error ? "" : pg_result.output,
+          error: pg_error,
+          elapsed_ms: pg_result.elapsed_ms,
+        },
+        valkey: {
+          host: vk.host,
+          port: vk.port,
+          tls_mode: vk.tls_mode,
+          version: vk_error
+            ? ""
+            : infoField(vk_result.output, ["valkey_version", "redis_version"]),
+          mode: vk_error
+            ? ""
+            : infoField(vk_result.output, ["redis_mode", "server_mode", "mode"]),
+          error: vk_error,
+          elapsed_ms: vk_result.elapsed_ms,
+        },
+        elapsed_ms: Math.max(pg_result.elapsed_ms, vk_result.elapsed_ms),
       });
     }
     case "/cache": {

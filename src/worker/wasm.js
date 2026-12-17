@@ -54,6 +54,8 @@ const initExports = (env) => {
     valkeyCollectionsDemo: promising(wasm_exports.valkey_collections_demo),
     valkeyPipelineDemo: promising(wasm_exports.valkey_pipeline_demo),
     pgDemo: promising(wasm_exports.pg_demo),
+    pgVersion: promising(wasm_exports.pg_version),
+    valkeyVersion: promising(wasm_exports.valkey_version),
     cacheDemo: promising(wasm_exports.cache_demo),
   };
 };

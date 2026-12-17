@@ -12,6 +12,8 @@ pub fn hello(String) -> String
 
 pub fn pg_demo(String, Int32, String, String, String, Int32) -> String
 
+pub fn pg_version(String, Int32, String, String, String, Int32) -> String
+
 pub fn tcp_exchange(String, Int32, String) -> String
 
 pub fn valkey_collections_demo(String, Int32, String, String, String, Int32) -> String
@@ -21,6 +23,8 @@ pub fn valkey_kv_demo(String, Int32, String, String, String, Int32) -> String
 pub fn valkey_ping(String, Int32, Int32, String, String, Int32) -> String
 
 pub fn valkey_pipeline_demo(String, Int32, String, String, String, Int32) -> String
+
+pub fn valkey_version(String, Int32, String, String, Int32) -> String
 
 // Errors
 
