@@ -143,3 +143,54 @@ pub fn valkey_collections_demo(host : String, port : Int32, key : String) -> Str
     }
   })
 }
+
+///|
+#export_name("valkey_pipeline_demo")
+pub fn valkey_pipeline_demo(host : String, port : Int32, key : String) -> String {
+  @rt.run_noraise(() => {
+    let client = @valkey.connect(host, port=port, timeout_ms=3000) catch {
+      @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
+    }
+    defer client.close()
+    try {
+      let _ = @valkey.del(client, [key, key + ":tx"])
+      let replies = @valkey.pipeline(client, [
+        [@valkey.text("SET"), @valkey.text(key), @valkey.int(7L)],
+        [@valkey.text("INCR"), @valkey.text(key)],
+        [@valkey.text("GET"), @valkey.text(key)],
+      ])
+      let pipeline_ok = replies.length() == 3
+      let pipeline_get = match replies[2].as_text() { Some(text) => text; None => "<nil>" }
+      let tx = @valkey.transaction(client, [
+        [@valkey.text("SET"), @valkey.text(key + ":tx"), @valkey.text("a")],
+        [@valkey.text("APPEND"), @valkey.text(key + ":tx"), @valkey.text("b")],
+        [@valkey.text("GET"), @valkey.text(key + ":tx")],
+      ])
+      let tx_get = if tx.length() == 3 {
+        match tx[2].as_text() {
+          Some(text) => text
+          None => "<nil>"
+        }
+      } else {
+        "<nil>"
+      }
+      let _ = @valkey.multi(client)
+      let _ = client.cmd_text(["SET", key + ":tx", "manual"])
+      let executed = @valkey.exec(client)
+      let manual_ok = match executed { Some(_) => true; None => false }
+      let _ = @valkey.multi(client)
+      let _ = client.cmd_text(["SET", key + ":tx", "rolled"])
+      let discarded = @valkey.discard(client)
+      let after_discard = @valkey.get(client, key + ":tx") catch { _ => None }
+      "pipeline_ok=" + pipeline_ok.to_string() +
+      "|pipeline_get=" + pipeline_get +
+      "|tx_len=" + tx.length().to_string() +
+      "|tx_get=" + tx_get +
+      "|exec_ok=" + manual_ok.to_string() +
+      "|discard=" + discarded.to_string() +
+      "|after_discard=" + (match after_discard { Some(v) => v; None => "<nil>" })
+    } catch {
+      @valkey.ValkeyError(msg) => "VALKEY_ERROR: " + msg
+    }
+  })
+}
