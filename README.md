@@ -11,7 +11,7 @@ A MoonBit `wasm-gc` toolkit and demo Worker for Cloudflare Workers / `workerd`. 
 - **`cfvk`** (`3tieto/cfvk`): Valkey / Redis client speaking **RESP3 only**, with incremental decoder, KV/collection commands, pipeline, and `MULTI`/`EXEC`.
 - **`mooncf`** (`3tieto/mooncf`): demo Worker (`/pg`, `/valkey`, `/cache`) and baseline examples (zero-copy JS String Builtins, JSPI `fetch`, `cloudflare:sockets` TCP).
 
-The full demo wasm is about 137.4 KB after `moon-wasm-opt` (Brotli 48.7 KB).
+The full demo wasm is about 136.6 KB after `moon-wasm-opt` (Brotli 48.8 KB).
 
 - [1. Background](#1-background)
 - [2. Objectives](#2-objectives)
@@ -418,20 +418,10 @@ Two categories of passes must not be enabled: `--gto` / `--remove-unused-types` 
 
 #### HTTP Routing
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/` | Runtime, Wasm exports, and JSPI support information |
-| `GET` | `/hello?name=World` | Passes a string into MoonBit, which concatenates a greeting and returns it |
-| `GET` | `/analyze?text=Hello%20世界%20👋` | UTF-16 length, code point count, first character, first 3 characters, and reversed result |
-| `POST` | `/echo` | Echoes the request body string back (non-POST returns `405`) |
-| `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit calls the upstream `UPSTREAM.fetch` via JSPI |
-| `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit calls `cloudflare:sockets` via JSPI |
-| `GET` | `/pg`, `/valkey`, `/valkey-*`, `/cache` | PostgreSQL, Valkey, and cache-aside demos (see next section) |
-| Other | Any other path | Returns `404` `{ error: "not_found" }` |
 
 #### Automated Testing and Deployment
 
-`./test.js` runs build and size checks, static `wasm:js-string` checks, 46 MoonBit unit tests, the byte bridge test, generated-file drift checks, baseline `workerd` route tests, and real Valkey / PostgreSQL / cache integration tests when those local services are reachable (marked skipped otherwise). There are 19 checks in total.
+`./test.js` runs build and size checks, static `wasm:js-string` checks, 46 MoonBit unit tests, the byte bridge test, generated-file drift checks, the homepage `workerd` test, and removed-route checks (10 checks in total). `./dist.js` deploys and verifies the online homepage against real PostgreSQL and Valkey.
 
 Live deployment is handled by `./dist.js` and `lib/cloudflare.js` calling the Cloudflare Workers REST API v4 directly, with no need to install `wrangler`. Before deploying, export `CF_ID` and `CF_TOKEN` in `~/.config/token/cf.js` (or specify a path via `CF_CONFIG`):
 
@@ -552,15 +542,7 @@ Valkey support is RESP3 only. Command builders in `cfvk/cmd_generated.mbt` are g
 
 `src/demo/cache_demo.mbt` tries Valkey first, falls back to PostgreSQL `SELECT $1::text`, then writes the result back to Valkey with a 300 second TTL. All steps run in one MoonBit async flow.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/pg?host=...&port=...&database=...&user=...&password=...&tls=0` | PostgreSQL parameterized query, type roundtrip, transactions, error parsing; `tls=0/1/2` for off/starttls/on |
-| `GET` | `/valkey?host=...&port=...&key=...` | Valkey KV demo (alias `/valkey-kv`) |
-| `GET` | `/valkey-ping?...` | `HELLO 3` handshake then `PING` |
-| `GET` | `/valkey-collections?...` | Hash/List/Set/ZSet/SCAN demo |
-| `GET` | `/valkey-pipeline?...` | Pipeline and MULTI/EXEC/DISCARD |
-| `GET` | `/db-version` | Returns online PostgreSQL `version()` and Valkey `INFO server` version info |
-| `GET` | `/cache?key=...&redis_host=...&redis_port=...&pg_host=...&pg_port=...&database=...&user=...&password=...` | Cache-aside demo: first call `hit=false|source=pg`, second `hit=true|source=valkey` |
+Only the homepage `/` is exposed over HTTP; the `pg_demo`, `valkey_*_demo`, and `cache_demo` MoonBit exports remain available in the module for library use and unit/online verification.
 
 ### Codegen and Tests
 
@@ -572,17 +554,8 @@ bun tool/gen_valkey.mjs --check    # verify generated files are up to date
 
 `./test.js` now runs build, wasm static import checks, 46 MoonBit unit tests, the byte bridge test, generated-file drift checks, baseline workerd route tests, and integration tests against local Valkey / PostgreSQL when reachable (explicitly marked skipped when services are not running). Integration settings: `VALKEY_HOST`, `VALKEY_PORT` (default `127.0.0.1:22100`), `PG_HOST`, `PG_PORT` (default `127.0.0.1:25432`), `PG_DATABASE`, `PG_USER`, `PG_PASSWORD`.
 
-Current full demo wasm is about 137.4 KB after `moon-wasm-opt` (Brotli 48.7 KB), including PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and all demo routes.
+Current full demo wasm is about 136.6 KB after `moon-wasm-opt` (Brotli 48.8 KB), including PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and homepage version info.
 
-Local loopback measurements (2026-12-17, workerd 2026-12-16, Redis 8.10.2, PostgreSQL 19.0, 5 runs):
-
-| Scenario | End-to-end latency (including workerd scheduling) |
-| --- | --- |
-| `/valkey-ping` (TCP connect + `HELLO 3` + `PING`) | ~1.1 ms |
-| `/pg` (StartTLS + SCRAM + parameterized query + temp table transaction/rollback/error parsing) | ~2.5 ms |
-| `/cache` hit (Valkey read) | ~1.0 ms |
-
-These numbers are only for local regression comparison; real latency depends on network distance and TLS handshake cost.
 
 Online deployment uploads `index.js`, `wasm.js`, `bytes.js`, `socket.js`, `crypto.js`, and `mooncf.wasm` through `./dist.js` with the `wasm_esm_integration_builtins` compatibility flag; `/pg`, `/valkey`, and `/cache` accept connection parameters as query parameters.
 

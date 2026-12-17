@@ -1,7 +1,7 @@
 #!/usr/bin/env -S bun
 import { join } from "node:path";
 import { buildWasm } from "./lib/build.js";
-import { checkTcpHttp, onlineCases } from "./lib/cases.js";
+import { onlineCases } from "./lib/cases.js";
 import { STATUS_OK, errorMessage, retry, waitFor } from "./lib/check.js";
 import { cloudflare } from "./lib/cloudflare.js";
 import { envBindings, loadStageEnv, loadWorkerName } from "./lib/conf.js";
@@ -67,9 +67,6 @@ if (!ready) {
 }
 
 const case_li = onlineCases(base, process.env.CF_TEST_DATA === "0" ? {} : stage_env);
-if (process.env.CF_TEST_TCP === "1") {
-  case_li.push(["online-tcp", () => checkTcpHttp(base)]);
-}
 
 let failed = 0;
 for (const [name, fn] of case_li) {

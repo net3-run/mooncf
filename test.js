@@ -2,10 +2,8 @@
 import { buildWasm, OPTIMIZED_WASM } from "./lib/build.js";
 import { localCases } from "./lib/cases.js";
 import { assert, errorMessage } from "./lib/check.js";
-import { startTcpEchoServer } from "./lib/tcp-server.js";
 import { inspectWasm } from "./lib/wasm.js";
-import { canConnect, capture, withWorkerd, workerdPath } from "./lib/workerd.js";
-import { PG_HOST, PG_PORT, VALKEY_HOST, VALKEY_PORT } from "./test/workerd-server.js";
+import { capture, withWorkerd, workerdPath } from "./lib/workerd.js";
 
 const PASS = 0,
   FAIL = 1,
@@ -97,8 +95,6 @@ if (!build_ok || !static_imports_ok) {
   if (version.exit_code !== 0) {
     for (const [name] of case_li) record(name, SKIP, "workerd --version failed");
   } else {
-    const tcp_server = startTcpEchoServer();
-    console.log("tcp echo server = " + tcp_server.hostname + ":" + tcp_server.port);
     try {
       await withWorkerd(
         async (base) => {
@@ -111,45 +107,8 @@ if (!build_ok || !static_imports_ok) {
     } catch (error) {
       record("workerd-start", FAIL, errorMessage(error));
       for (const [name] of case_li) record(name, SKIP, "workerd did not start");
-    } finally {
-      tcp_server.stop(true);
     }
   }
-}
-
-console.log("== integration ==");
-const [valkey_ready, pg_ready] = await Promise.all([
-    canConnect(VALKEY_HOST, VALKEY_PORT),
-    canConnect(PG_HOST, PG_PORT),
-  ]),
-  integration_case_li = [
-    [
-      "integration-valkey",
-      valkey_ready,
-      "test/valkey.test.js",
-      "Valkey not reachable at " + VALKEY_HOST + ":" + VALKEY_PORT,
-    ],
-    [
-      "integration-pg",
-      pg_ready,
-      "test/pg.test.js",
-      "PostgreSQL not reachable at " + PG_HOST + ":" + PG_PORT,
-    ],
-    [
-      "integration-cache",
-      valkey_ready && pg_ready,
-      "test/cache.test.js",
-      "needs both Valkey and PostgreSQL",
-    ],
-  ];
-let integration_skipped = 0;
-for (const [name, ready, script, skip_detail] of integration_case_li) {
-  if (!ready) {
-    record(name, SKIP, skip_detail);
-    ++integration_skipped;
-    continue;
-  }
-  await runCmdCheck(name, "bun", [script], /^PASS /);
 }
 
 const failed_li = result_li.filter((item) => item.status === FAIL),
@@ -167,4 +126,4 @@ if (failed_li.length > 0) console.log("FAILED: " + failed_li.map((item) => item.
 if (skipped_li.length > 0) {
   console.log("NOT EXECUTED: " + skipped_li.map((item) => item.name).join(", "));
 }
-process.exit(failed_li.length > 0 || skipped_li.length > integration_skipped ? 1 : 0);
+process.exit(failed_li.length > 0 || skipped_li.length > 0 ? 1 : 0);
