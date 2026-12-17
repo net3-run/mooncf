@@ -1,10 +1,10 @@
 pkgtype(kind: "library")
 
 import {
-  "mooncf/src/rt" @rt,
-  "mooncf/src/socket" @socket,
-  "mooncf/src/pg" @pg,
-  "mooncf/src/valkey" @valkey,
+  "3tieto/mooncf/src/rt" @rt,
+  "3tieto/mooncf/src/socket" @socket,
+  "3tieto/mooncf/src/pg" @pg,
+  "3tieto/mooncf/src/valkey" @valkey,
 }
 
 options(

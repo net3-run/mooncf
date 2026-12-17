@@ -417,7 +417,27 @@ After running `./dist.js`, the script recompiles and optimizes the `.wasm`, uplo
 
 ## 5. PostgreSQL and Valkey Client Libraries
 
-On top of the baseline, the project is split into reusable MoonBit packages:
+Current version `0.1.0` (Git tag `v0.1.0`), released under the MIT license and available on mooncakes:
+
+```sh
+moon add 3tieto/mooncf
+```
+
+Import the packages you need in `moon.pkg`:
+
+```
+import {
+  "3tieto/mooncf/src/pg" @pg,
+  "3tieto/mooncf/src/valkey" @valkey,
+  "3tieto/mooncf/src/socket" @socket,
+  "3tieto/mooncf/src/rt" @rt,
+}
+```
+
+- Package docs: https://mooncakes.io/docs/3tieto/mooncf
+- Demo Worker: https://mooncf-app.5kk.workers.dev
+
+On top of the baseline, the project is split into reusable MoonBit packages (package paths use the `src/` prefix):
 
 | Package | Responsibility |
 | --- | --- |
@@ -533,3 +553,7 @@ Online deployment uploads `index.js`, `wasm.js`, `bytes.js`, `socket.js`, `crypt
 - [Cloudflare Workers Documentation: TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
 - [Cloudflare Workers Documentation: Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
 - [mooncf Live Demo](https://mooncf-app.5kk.workers.dev/)
+
+## 7. License
+
+MIT. See `LICENSE` in the repository root.

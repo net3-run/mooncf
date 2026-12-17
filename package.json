@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "description": "Minimal MoonBit wasm-gc + standalone workerd example",
+  "description": "MoonBit wasm-gc PostgreSQL Wire v3 and Valkey RESP3 clients for Cloudflare Workers",
   "scripts": {
     "build": "bun run build.js",
     "dev": "bun run dev.js",

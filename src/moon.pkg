@@ -1,10 +1,10 @@
 pkgtype(kind: "foreign_library")
 
 import {
-  "mooncf/src/text" @text,
-  "mooncf/src/fetch" @fetch,
-  "mooncf/src/tcp" @tcp,
-  "mooncf/src/demo" @demo,
+  "3tieto/mooncf/src/text" @text,
+  "3tieto/mooncf/src/fetch" @fetch,
+  "3tieto/mooncf/src/tcp" @tcp,
+  "3tieto/mooncf/src/demo" @demo,
 }
 
 options(

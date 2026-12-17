@@ -24,4 +24,4 @@
 | 18 | [MoonBit 单元测试补齐](../done/18-unit-tests.md) | 已完成 |
 | 19 | [workerd + 真实 PG/Valkey 集成测试](../done/19-integration-tests.md) | 已完成 |
 | 20 | [README、示例与 i18n 文档修订](../done/20-docs.md) | 已完成 |
-| 21 | [发布：mooncakes 与 Cloudflare Worker](21-publish.md) | 待办 |
+| 21 | [发布：mooncakes 与 Cloudflare Worker](../done/21-publish.md) | 已完成 |

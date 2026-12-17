@@ -417,7 +417,27 @@ export const CF_TOKEN = "具有 Workers 编辑权限的 API Token";
 
 ## 五、PostgreSQL 与 Valkey 客户端库
 
-在基线之上，项目已拆分为可按需复用的 MoonBit 包：
+当前版本 `0.1.0`（Git tag `v0.1.0`），以 MIT 许可证发布，可通过 mooncakes 依赖：
+
+```sh
+moon add 3tieto/mooncf
+```
+
+在 `moon.pkg` 中按需导入包：
+
+```
+import {
+  "3tieto/mooncf/src/pg" @pg,
+  "3tieto/mooncf/src/valkey" @valkey,
+  "3tieto/mooncf/src/socket" @socket,
+  "3tieto/mooncf/src/rt" @rt,
+}
+```
+
+- 包文档：https://mooncakes.io/docs/3tieto/mooncf
+- 演示 Worker：https://mooncf-app.5kk.workers.dev
+
+在基线之上，项目已拆分为可按需复用的 MoonBit 包（包路径带 `src/` 前缀）：
 
 | 包 | 职责 |
 | --- | --- |
@@ -543,6 +563,7 @@ docker run -d --name mooncf-pg -p 127.0.0.1:25432:5432 \
 
 - [MoonBit 官方博客：JS String Builtins 支持说明](https://www.moonbitlang.com/blog/js-string-builtins)
 - [MoonBit 官方文档](https://docs.moonbitlang.com/en/latest/index.html)
+- [mooncakes 包页面](https://mooncakes.io/docs/3tieto/mooncf)
 - [WebAssembly GC 提案仓库](https://github.com/WebAssembly/gc)
 - [WebAssembly JS String Builtins 提案](https://github.com/WebAssembly/js-string-builtins)
 - [WebAssembly JavaScript Promise Integration (JSPI) 提案](https://github.com/WebAssembly/js-promise-integration)
@@ -551,3 +572,8 @@ docker run -d --name mooncf-pg -p 127.0.0.1:25432:5432 \
 - [Cloudflare Workers 文档：TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
 - [Cloudflare Workers 文档：Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
 - [mooncf 线上演示地址](https://mooncf-app.5kk.workers.dev/)
+
+
+## 七、许可证
+
+MIT，见仓库根目录 `LICENSE`。
