@@ -57,6 +57,13 @@ const route = async (request, env, url) => {
       const { output, elapsed_ms } = await timed(() => ex.tcpExchange(host, port, message));
       return json({ host, port, message, output, elapsed_ms });
     }
+    case "/valkey-ping": {
+      const host = url.searchParams.get("host") ?? "127.0.0.1",
+        port = Number(url.searchParams.get("port") ?? 6379),
+        timeout_ms = Number(url.searchParams.get("timeout_ms") ?? 3000);
+      const { output, elapsed_ms } = await timed(() => ex.valkeyPing(host, port, timeout_ms));
+      return json({ host, port, output, elapsed_ms });
+    }
     default:
       return json({ error: "not_found", path: url.pathname }, 404);
   }

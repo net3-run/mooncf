@@ -34,6 +34,7 @@ const initExports = (env) => {
     analyze: wasm_exports.analyze,
     fetchSummary: WebAssembly.promising(wasm_exports.fetch_summary),
     tcpExchange: WebAssembly.promising(wasm_exports.tcp_exchange),
+    valkeyPing: WebAssembly.promising(wasm_exports.valkey_ping),
   };
 };
 

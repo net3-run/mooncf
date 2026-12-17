@@ -4,6 +4,8 @@ import {
   "mooncf/src/text" @text,
   "mooncf/src/fetch" @fetch,
   "mooncf/src/tcp" @tcp,
+  "mooncf/src/rt" @rt,
+  "mooncf/src/valkey" @valkey,
 }
 
 options(

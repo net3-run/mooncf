@@ -11,7 +11,7 @@ pub fn SocketError::message(self : SocketError) -> String {
 }
 
 ///|
-pub enum TlsMode {
+pub(all) enum TlsMode {
   Off
   On
   StartTls
