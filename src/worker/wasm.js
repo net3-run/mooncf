@@ -51,6 +51,7 @@ const initExports = (env) => {
     valkeyCollectionsDemo: WebAssembly.promising(wasm_exports.valkey_collections_demo),
     valkeyPipelineDemo: WebAssembly.promising(wasm_exports.valkey_pipeline_demo),
     pgDemo: WebAssembly.promising(wasm_exports.pg_demo),
+    cacheDemo: WebAssembly.promising(wasm_exports.cache_demo),
   };
 };
 

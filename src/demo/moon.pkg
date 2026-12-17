@@ -1,0 +1,16 @@
+pkgtype(kind: "library")
+
+import {
+  "mooncf/src/rt" @rt,
+  "mooncf/src/socket" @socket,
+  "mooncf/src/pg" @pg,
+  "mooncf/src/valkey" @valkey,
+}
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+    },
+  },
+)

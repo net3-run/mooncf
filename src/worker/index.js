@@ -101,6 +101,38 @@ const route = async (request, env, url) => {
       );
       return json({ host, port, database, tls_mode, output, elapsed_ms });
     }
+    case "/valkey": {
+      const host = url.searchParams.get("host") ?? "127.0.0.1",
+        port = Number(url.searchParams.get("port") ?? 6379),
+        key = url.searchParams.get("key") ?? "mooncf:demo";
+      const { output, elapsed_ms } = await timed(() => ex.valkeyKvDemo(host, port, key));
+      return json({ host, port, key, output, elapsed_ms });
+    }
+    case "/cache": {
+      const redis_host = url.searchParams.get("redis_host") ?? url.searchParams.get("host") ?? "127.0.0.1",
+        redis_port = Number(url.searchParams.get("redis_port") ?? url.searchParams.get("port") ?? 6379),
+        pg_host = url.searchParams.get("pg_host") ?? "127.0.0.1",
+        pg_port = Number(url.searchParams.get("pg_port") ?? 5432),
+        database = url.searchParams.get("database") ?? "demo",
+        user = url.searchParams.get("user") ?? "demo",
+        password = url.searchParams.get("password") ?? "local-secret",
+        tls_mode = Number(url.searchParams.get("tls") ?? 0),
+        key = url.searchParams.get("key") ?? "mooncf:cache";
+      const { output, elapsed_ms } = await timed(() =>
+        ex.cacheDemo(
+          redis_host,
+          redis_port,
+          pg_host,
+          pg_port,
+          database,
+          user,
+          password,
+          tls_mode,
+          key,
+        ),
+      );
+      return json({ key, output, elapsed_ms });
+    }
     default:
       return json({ error: "not_found", path: url.pathname }, 404);
   }
