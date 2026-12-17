@@ -1,0 +1,14 @@
+pkgtype(kind: "library")
+
+import {
+  "moonbitlang/core/encoding/utf8" @utf8,
+  "moonbitlang/core/buffer" @buffer,
+}
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+    },
+  },
+)
