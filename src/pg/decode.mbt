@@ -245,7 +245,7 @@ fn decode_column_value(column : Column, raw : Bytes) -> PgValue {
     if raw.length() >= 2 && raw[0] == b'\\' && raw[1] == b'x' {
       let hex_text = @utf8.decode_lossy(raw[2:raw.length()])
       let decoded = try {
-        Some(hex_decode(hex_text))
+        Some(@codec.hex_decode(hex_text))
       } catch {
         _ => None
       }

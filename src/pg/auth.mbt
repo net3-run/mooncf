@@ -18,11 +18,11 @@ pub fn password_message(password : String) -> Bytes {
 
 ///|
 pub fn md5_password_message(password : String, user : String, salt : BytesView) -> Bytes {
-  let inner = md5_hex(@utf8.encode(password + user))
+  let inner = @crypto.md5_hex(@utf8.encode(password + user))
   let buf = @buffer.Buffer()
   buf.write_bytesview(@utf8.encode(inner))
   buf.write_bytesview(salt)
-  let outer = md5_hex(buf.to_bytes())
+  let outer = @crypto.md5_hex(buf.to_bytes())
   let out = @buffer.Buffer()
   out.write_bytesview(@utf8.encode("md5" + outer))
   out.write_byte(b'\x00')
@@ -119,8 +119,8 @@ pub struct ScramClient {
 
 ///|
 pub fn ScramClient::start(password : String) -> (ScramClient, Bytes) {
-  let nonce_bytes = random_bytes(18)
-  let nonce = base64_encode(nonce_bytes)
+  let nonce_bytes = @crypto.random_bytes(18)
+  let nonce = @codec.base64_encode(nonce_bytes)
   let client_first_bare = "n=,r=" + nonce
   let client_first = "n,," + client_first_bare
   let frame = sasl_initial_response(client_first)
@@ -141,23 +141,27 @@ pub fn ScramClient::reply(self : ScramClient, server_first : String) -> Bytes ra
   if !attrs.nonce.has_prefix(self.nonce) || attrs.nonce.length() == self.nonce.length() {
     raise PgProtocolError("invalid SCRAM server nonce")
   }
-  let salt = base64_decode(attrs.salt)
-  let password = normalize_password(self.password)
-  let salted = pbkdf2_sha256(@utf8.encode(password), salt, attrs.iterations)
-  let client_key = hmac_sha256(salted, @utf8.encode("Client Key"))
-  let stored_key = sha256(client_key)
+  let salt = try {
+    @codec.base64_decode(attrs.salt)
+  } catch {
+    @codec.CodecError(msg) => raise PgProtocolError(msg)
+  }
+  let password = @crypto.normalize_password(self.password)
+  let salted = @crypto.pbkdf2_sha256(@utf8.encode(password), salt, attrs.iterations)
+  let client_key = @crypto.hmac_sha256(salted, @utf8.encode("Client Key"))
+  let stored_key = @crypto.sha256(client_key)
   let client_final_without_proof = "c=biws,r=" + attrs.nonce
   let auth_message = self.client_first_bare +
     "," +
     server_first +
     "," +
     client_final_without_proof
-  let client_signature = hmac_sha256(stored_key, @utf8.encode(auth_message))
+  let client_signature = @crypto.hmac_sha256(stored_key, @utf8.encode(auth_message))
   let proof = bytes_xor(client_key, client_signature)
-  let server_key = hmac_sha256(salted, @utf8.encode("Server Key"))
-  let expected = hmac_sha256(server_key, @utf8.encode(auth_message))
+  let server_key = @crypto.hmac_sha256(salted, @utf8.encode("Server Key"))
+  let expected = @crypto.hmac_sha256(server_key, @utf8.encode(auth_message))
   self.expected_server_signature = Some(expected)
-  let client_final = client_final_without_proof + ",p=" + base64_encode(proof)
+  let client_final = client_final_without_proof + ",p=" + @codec.base64_encode(proof)
   sasl_final_response(client_final)
 }
 
@@ -170,7 +174,11 @@ pub fn ScramClient::verify(self : ScramClient, server_final : String) -> Bool ra
     Some(v) => v.to_owned()
     None => raise PgProtocolError("invalid SCRAM server-final message")
   }
-  let actual = base64_decode(encoded)
+  let actual = try {
+    @codec.base64_decode(encoded)
+  } catch {
+    @codec.CodecError(msg) => raise PgProtocolError(msg)
+  }
   match self.expected_server_signature {
     Some(expected) => constant_time_equal(expected, actual)
     None => raise PgProtocolError("SCRAM server signature before client proof")

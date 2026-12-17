@@ -6,11 +6,11 @@ test "password message frame" {
 ///|
 test "md5 password message frame" {
   let salt = b"\x01\x02\x03\x04"
-  let inner = @pg.md5_hex(b"secretuser")
+  let inner = @crypto.md5_hex(b"secretuser")
   let buf = @buffer.Buffer()
   buf.write_bytesview(@utf8.encode(inner))
   buf.write_bytesview(salt)
-  let expected_outer = @pg.md5_hex(buf.to_bytes())
+  let expected_outer = @crypto.md5_hex(buf.to_bytes())
   let expected = @utf8.encode("md5" + expected_outer + "\u{0}")
   let frame = @pg.md5_password_message("secret", "user", salt)
   assert_eq(frame[0], b'p')

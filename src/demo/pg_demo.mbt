@@ -67,7 +67,7 @@ pub fn query(
           None => "<nil>"
         }
         let data_hex = match row[3].as_bytes() {
-          Some(bytes) => @pg.hex_encode(bytes)
+          Some(bytes) => @codec.hex_encode(bytes)
           None => "<nil>"
         }
         let empty = row[4].is_null().to_string()

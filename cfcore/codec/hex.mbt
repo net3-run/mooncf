@@ -13,7 +13,7 @@ pub fn hex_encode(data : BytesView) -> String {
 }
 
 ///|
-fn hex_value(ch : Byte) -> Int raise PgProtocolError {
+fn hex_value(ch : Byte) -> Int raise CodecError {
   let c = ch.to_int()
   if c >= 48 && c <= 57 {
     c - 48
@@ -22,15 +22,15 @@ fn hex_value(ch : Byte) -> Int raise PgProtocolError {
   } else if c >= 65 && c <= 70 {
     c - 65 + 10
   } else {
-    raise PgProtocolError("invalid hex digit")
+    raise CodecError("invalid hex digit")
   }
 }
 
 ///|
-pub fn hex_decode(text : String) -> Bytes raise PgProtocolError {
+pub fn hex_decode(text : String) -> Bytes raise CodecError {
   let bytes = @utf8.encode(text)
   if bytes.length() % 2 != 0 {
-    raise PgProtocolError("invalid hex length")
+    raise CodecError("invalid hex length")
   }
   Bytes::makei(bytes.length() / 2, i => {
     let hi = hex_value(bytes[i * 2]) catch { _ => 0 }

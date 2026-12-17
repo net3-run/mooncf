@@ -32,7 +32,7 @@ pub fn base64_encode(data : BytesView) -> String {
 }
 
 ///|
-fn b64_value(ch : Byte) -> Int raise PgProtocolError {
+fn b64_value(ch : Byte) -> Int raise CodecError {
   let c = ch.to_int()
   if c >= 65 && c <= 90 {
     c - 65
@@ -45,16 +45,16 @@ fn b64_value(ch : Byte) -> Int raise PgProtocolError {
   } else if c == 47 {
     63
   } else {
-    raise PgProtocolError("invalid base64 character")
+    raise CodecError("invalid base64 character")
   }
 }
 
 ///|
-pub fn base64_decode(text : String) -> Bytes raise PgProtocolError {
+pub fn base64_decode(text : String) -> Bytes raise CodecError {
   let bytes = @utf8.encode(text)
   let len = bytes.length()
   if len % 4 != 0 {
-    raise PgProtocolError("invalid base64 length")
+    raise CodecError("invalid base64 length")
   }
   let out = @buffer.Buffer()
   let mut i = 0
@@ -74,7 +74,7 @@ pub fn base64_decode(text : String) -> Bytes raise PgProtocolError {
         out.write_byte((((v2 & 3) << 6) | v3).to_byte())
       }
     } else if c3 != b'=' {
-      raise PgProtocolError("invalid base64 padding")
+      raise CodecError("invalid base64 padding")
     }
     i += 4
   }

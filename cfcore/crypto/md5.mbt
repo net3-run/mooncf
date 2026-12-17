@@ -103,5 +103,5 @@ pub fn md5(data : BytesView) -> Bytes {
 
 ///|
 pub fn md5_hex(data : BytesView) -> String {
-  hex_encode(md5(data))
+  @codec.hex_encode(md5(data))
 }

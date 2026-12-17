@@ -6,3 +6,7 @@ license = "MIT"
 repository = "https://github.com/net3-run/mooncf"
 description = "MoonBit wasm-gc PostgreSQL Wire v3 and Valkey RESP3 clients for Cloudflare Workers"
 preferred_target = "wasm-gc"
+
+import {
+  "3tieto/cfcore@0.1.0",
+}
