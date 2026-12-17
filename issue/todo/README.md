@@ -22,6 +22,6 @@
 | 16 | [PG 类型生成脚本 `tool/gen_pg_types.mjs`](../done/16-tool-pg.md) | 已完成 |
 | 17 | [工作台演示代码 `src/demo` 与路由](../done/17-demo.md) | 已完成 |
 | 18 | [MoonBit 单元测试补齐](../done/18-unit-tests.md) | 已完成 |
-| 19 | [workerd + 真实 PG/Valkey 集成测试](19-integration-tests.md) | 待办 |
+| 19 | [workerd + 真实 PG/Valkey 集成测试](../done/19-integration-tests.md) | 已完成 |
 | 20 | [README、示例与 i18n 文档修订](20-docs.md) | 待办 |
 | 21 | [发布：mooncakes 与 Cloudflare Worker](21-publish.md) | 待办 |

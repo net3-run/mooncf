@@ -114,6 +114,72 @@ if (!build_ok || !static_imports_ok) {
   }
 }
 
+console.log("== integration ==");
+const canConnect = async (host, port) => {
+  try {
+    const socket = await Bun.connect({
+      hostname: host,
+      port,
+      socket: {
+        data() {},
+        open() {},
+        error() {},
+        connectError() {},
+      },
+    });
+    socket.end();
+    return true;
+  } catch {
+    return false;
+  }
+};
+const valkey_host = process.env.VALKEY_HOST ?? "127.0.0.1",
+  valkey_port = Number(process.env.VALKEY_PORT ?? 22100),
+  pg_host = process.env.PG_HOST ?? "127.0.0.1",
+  pg_port = Number(process.env.PG_PORT ?? 25432);
+const valkey_ready = await canConnect(valkey_host, valkey_port),
+  pg_ready = await canConnect(pg_host, pg_port);
+let integration_skipped = 0;
+const integration_cases = [
+  [
+    "integration-valkey",
+    valkey_ready,
+    "test/valkey.test.js",
+    "Valkey not reachable at " + valkey_host + ":" + valkey_port,
+  ],
+  [
+    "integration-pg",
+    pg_ready,
+    "test/pg.test.js",
+    "PostgreSQL not reachable at " + pg_host + ":" + pg_port,
+  ],
+  [
+    "integration-cache",
+    valkey_ready && pg_ready,
+    "test/cache.test.js",
+    "needs both Valkey and PostgreSQL",
+  ],
+];
+for (const [name, ready, script, skip_detail] of integration_cases) {
+  if (!ready) {
+    record(name, "skipped", skip_detail);
+    ++integration_skipped;
+    continue;
+  }
+  try {
+    const result = await capture("bun", [script]);
+    if (result.exit_code !== 0) {
+      throw new Error((result.stdout + result.stderr).slice(-1200));
+    }
+    const summary = (result.stdout + result.stderr)
+      .split("\n")
+      .find((line) => line.startsWith("PASS "));
+    record(name, "passed", summary?.trim() ?? "");
+  } catch (error) {
+    record(name, "failed", String(error?.message ?? error));
+  }
+}
+
 const failed_li = result_li.filter((item) => item.status === "failed"),
   skipped_li = result_li.filter((item) => item.status === "skipped"),
   passed_li = result_li.filter((item) => item.status === "passed");
@@ -129,4 +195,4 @@ if (failed_li.length > 0) console.log("FAILED: " + failed_li.map((item) => item.
 if (skipped_li.length > 0) {
   console.log("NOT EXECUTED: " + skipped_li.map((item) => item.name).join(", "));
 }
-process.exit(failed_li.length > 0 || skipped_li.length > 0 ? 1 : 0);
+process.exit(failed_li.length > 0 || skipped_li.length > integration_skipped ? 1 : 0);

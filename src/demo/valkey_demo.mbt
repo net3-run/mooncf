@@ -83,8 +83,7 @@ pub fn collections(host : String, port : Int32, key : String) -> String {
       for pair in zws {
         zr_text.push(pair.0 + "=" + pair.1.to_string())
       }
-      let scan = @valkey.scan(client, "0", pattern=Some(key + ":*"))
-      let (scan_cursor, scan_keys) = scan
+      let scan_keys = @valkey.scan_all(client, pattern=Some(key + ":*"), count=Some(100L))
       let _ = @valkey.hset(client, key + ":h", [("f2", "v2b")])
       let _ = @valkey.hexists(client, key + ":h", "f2")
       let _ = @valkey.hdel(client, key + ":h", ["f2"])
@@ -109,8 +108,7 @@ pub fn collections(host : String, port : Int32, key : String) -> String {
       "|zws=" + zr_text.join(",") +
       "|zscore=" + (match zscore { Some(v) => v.to_string(); None => "<nil>" }) +
       "|zcard=" + zcard.to_string() +
-      "|scan_cursor=" + scan_cursor +
-      "|scan_keys=" + scan_rounds.to_string()
+      "|scan_all=" + scan_rounds.to_string()
     } catch {
       @valkey.ValkeyError(msg) => "VALKEY_ERROR: " + msg
     }
