@@ -1,0 +1,122 @@
+$Setwc9aqIdaZ0EC_XZ_vqw
+7TSoBABXsbcVqQ1ESXQx3A # cfcore
+4KjxPEoO-hEb-IRO7kidIQ `3tieto/cfcore` 是为 Cloudflare Workers（`workerd` + MoonBit `wasm-gc`）设计的底层基础设施包。它把传输抽象、二进制字节桥、编解码与加密原语收拢在一个无外部循环依赖的模块中，供 `3tieto/cfpg`、`3tieto/cfvk` 以及其他协议客户端复用。
+dftF3bJxU0oErCt7wEUSrg # 设计目标与调用关系
+1k6gRmLZjPJzgL-xlNvAZQ 在 Workers 环境中，TCP 套接字与 WebCrypto 都是异步 Promise 接口，而 Wasm 模块默认以同步函数签名导出。`cfcore` 站在两者之间，配合 JS 侧的 `WebAssembly.Suspending` 与 `WebAssembly.promising`，把异步等待交给 V8 JSPI 栈切换完成。
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+Q-cu2151duIgLNaU9NlQTQ A["上层协议包（cfpg / cfvk / 用户代码）"] --> B["3tieto/cfcore/socket（Transport / TlsMode）"]
+GClO7IbwPzocWFub9FolWA A --> C["3tieto/cfcore/codec（Base64 / Hex）"]
+sz6IdOappv2nDIK9bPEmYQ A --> D["3tieto/cfcore/crypto（WebCrypto / MD5）"]
+6dzxfTUCgzxkFEBcOSohWA A -. "可选协作调度" .-> E["3tieto/cfcore/rt（Deque 协程调度器）"]
+1Wnqa9y3xY1_f2NtnGHSdQ B --> F["src/worker/socket.js（cloudflare:sockets + JSPI）"]
+kT7dGPUM_aAt2Jty4dPPMw D --> G["src/worker/crypto.js（crypto.subtle）"]
+j9puHgaNvpb1sY_XsgqlVw ```
+7VUq2zRRh7_zKWSjJMk1Gw 核心协议逻辑只面向 `Transport` trait 编写，可以在单元测试中替换为内存 Mock，不必每次都启动真实网络环境。
+i26_0iWNZxHid9OgXao_jQ # 安装与导入
+uq4Z3dvPhj1UwpqYeBCwOg 在项目目录安装模块：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+1DtkUFhLyaCa05PiojTidQ moon add 3tieto/cfcore
+j9puHgaNvpb1sY_XsgqlVw ```
+8enngZ3vgoDV09dV60PHOw 在需要用到的包 `moon.pkg` 中按子包导入：
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+pgZIqcj-0wec21Qi3cto1g "3tieto/cfcore/codec" @codec,
+oTUuChe7NPPWsXyMgxRFiw "3tieto/cfcore/crypto" @crypto,
+TdyCZ_PEmHaggA48S89itQ "3tieto/cfcore/rt" @rt,
+j9puHgaNvpb1sY_XsgqlVw ```
+hM7W94SoxAHBZb2Yv-SPEA # 子包职责
+8ApPD0s-p4Zn5wA0_vJUZg | 子包 | 核心导出与能力 | 底层实现 |
+bLB3gpFNgSzN4EvR0J1-3w | `3tieto/cfcore/socket` | `pub(open) trait Transport`、`CfTransport`、`TlsMode`（`Off` / `On` / `StartTls`、`from_int` / `to_int`）、`bytes_to_latin1` / `latin1_to_bytes` | 宿主 `cloudflare:sockets` + UTF-16 定长码元字符桥 |
+sYO0NY1UM-rHLMZHA2M53g | `3tieto/cfcore/codec` | `base64_encode` / `base64_decode`（强制 4 字节对齐填充校验）、`hex_encode` / `hex_decode`、`CodecError` | `moonbitlang/core/encoding/base64` 与 `encoding/hex` |
+VNfZI972qVPjQKKcVtJ5eQ | `3tieto/cfcore/crypto` | `sha256`、`hmac_sha256`、`pbkdf2_sha256`、`random_bytes`、`normalize_password`、`md5` / `md5_hex` | 宿主 WebCrypto + 纯 MoonBit MD5 |
+gUn0yLLJWkZiQR53Szz0YQ | `3tieto/cfcore/rt` | `run`、`run_noraise`、`spawn`、`spawn_task`、`Task::wait`、`pause` | 基于 `@deque.Deque` 的单线程 $O(1)$ 协作式调度 |
+5SGIUDMHusAZeYLHiVhuXA 在纯 JSPI 场景下，上层连接与查询函数无需额外标注 `async`，即可在读写边界直接挂起。只有需要在 MoonBit 内部并发拆分子任务时，再按需引入 `3tieto/cfcore/rt`。
+gF6GhzB4hJxpc6axMaEsCA # 快速示例
+kLsydOV9Ol0eKKVlId-u-g 基于 `@socket.CfTransport` 与 `@codec` 收发原始字节：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+6T-OV4QeEd9ZknfWMnxHYg let conn = @socket.connect(
+Oa4hZrV-TxlZ580oja9CDA mode=@socket.TlsMode::from_int(tls_mode),
+II8Nuw3INPNtT9JmwIIWWA timeout_ms=3000,
+cx1DM_2dNUo9B6S2_AZrWA defer conn.close()
+PhTfT3yrq-kt-GHvYD1ulQ let _ = conn.write(b"PING\r\n")
+1RyUSTN86Td-7r8a9gt0sw if conn.read() is Some(chunk) {
+3LRAnxbs90T9SlSj9GRNww let _ = @codec.hex_encode(chunk)
+j9puHgaNvpb1sY_XsgqlVw ```
+JM-mQnwyeEfHDzv62cO-mw 若需要自行编写内存 Mock 进行协议测试，可直接实现开放的 `@socket.Transport` trait。
+-7yXEGJgJaoC2uGAX9-bEA # 宿主胶水契约
+y_FXqVexIntjPLyd71CfQQ `socket` 与 `crypto` 子包依赖 JS 宿主通过 `env` 导入表提供对应函数：
+_NFZZ4MZruS7uCuG__F-Yg `socket`：`env.socket_connect`、`socket_write`、`socket_read`、`socket_start_tls`、`socket_close`、`socket_set_timeout`、`socket_error`，参考仓库中的 `src/worker/socket.js`。
+tfpfxx-uVqLxVjY1jwZ_gg `crypto`：`env.crypto_random`、`crypto_sha256`、`crypto_hmac_sha256`、`crypto_pbkdf2_sha256`、`crypto_normalize`，参考仓库中的 `src/worker/crypto.js`。
+_XWR4T-WJLILEM44fZHMdA 其中异步宿主函数必须使用 `WebAssembly.Suspending` 包装，二进制载荷通过每字节一个 UTF-16 code unit 的字符串往返，避免额外 UTF-8 编解码损坏原始字节，具体实现见 `src/worker/wasm.js` 与 `src/worker/bytes.js`。
+PXLEI0TSsA_K6XIKUdoTbg # 开发与测试
+I94HjZ11rkDza0eY1HhnGA 在工作区根目录执行检查与测试：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+AoJD7Vsm1wozAoUMvjIiYg moon test --target wasm-gc -p 3tieto/cfcore/codec -p 3tieto/cfcore/crypto -p 3tieto/cfcore/socket -p 3tieto/cfcore/rt
+j9puHgaNvpb1sY_XsgqlVw ```
+lBmkQVP3YTGfPlihhBsWeQ 注意不要在独立运行的单元测试路径中拉入 `env.socket_*` 或 `env.crypto_*` 宿主符号，以免 `moon test` 运行器因缺少宿主模块而无法实例化。
+3YmFUAQ9sUfcJxYlUl0pvg # 许可证
+86rel5q6xp7J9auDcO2IBA MIT，见仓库根目录 `LICENSE`。
+@README.md/en/Setwc9aqIdaZ0EC_XZ_vqw
+7TSoBABXsbcVqQ1ESXQx3A # cfcore
+4KjxPEoO-hEb-IRO7kidIQ `3tieto/cfcore` is a low-level infrastructure package designed for Cloudflare Workers (`workerd` + MoonBit `wasm-gc`). It brings transport abstractions, a binary byte bridge, codecs, and cryptographic primitives together in a single module with no external dependency cycles, for reuse by `3tieto/cfpg`, `3tieto/cfvk`, and other protocol clients.
+dftF3bJxU0oErCt7wEUSrg # Design Goals and Call Relationships
+1k6gRmLZjPJzgL-xlNvAZQ In the Workers environment, both TCP sockets and WebCrypto expose asynchronous Promise-based APIs, whereas Wasm modules export functions with synchronous signatures by default. `cfcore` bridges the two and, together with `WebAssembly.Suspending` and `WebAssembly.promising` on the JS side, leaves asynchronous waiting to V8's JSPI stack switching.
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+Q-cu2151duIgLNaU9NlQTQ A["Higher-level protocol packages (cfpg / cfvk / user code)"] --> B["3tieto/cfcore/socket (Transport / TlsMode)"]
+GClO7IbwPzocWFub9FolWA A --> C["3tieto/cfcore/codec (Base64 / Hex)"]
+sz6IdOappv2nDIK9bPEmYQ A --> D["3tieto/cfcore/crypto (WebCrypto / MD5)"]
+6dzxfTUCgzxkFEBcOSohWA A -. "Optional cooperative scheduling" .-> E["3tieto/cfcore/rt (Deque coroutine scheduler)"]
+1Wnqa9y3xY1_f2NtnGHSdQ B --> F["src/worker/socket.js (cloudflare:sockets + JSPI)"]
+kT7dGPUM_aAt2Jty4dPPMw D --> G["src/worker/crypto.js (crypto.subtle)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+7VUq2zRRh7_zKWSjJMk1Gw Core protocol logic is written solely against the `Transport` trait, allowing an in-memory mock to be substituted in unit tests without having to start a real network environment every time.
+i26_0iWNZxHid9OgXao_jQ # Installation and Imports
+uq4Z3dvPhj1UwpqYeBCwOg Install the module in the project directory:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+1DtkUFhLyaCa05PiojTidQ moon add 3tieto/cfcore
+j9puHgaNvpb1sY_XsgqlVw ```
+8enngZ3vgoDV09dV60PHOw Import the required subpackages in the `moon.pkg` file of each package that uses them:
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+pgZIqcj-0wec21Qi3cto1g "3tieto/cfcore/codec" @codec,
+oTUuChe7NPPWsXyMgxRFiw "3tieto/cfcore/crypto" @crypto,
+TdyCZ_PEmHaggA48S89itQ "3tieto/cfcore/rt" @rt,
+j9puHgaNvpb1sY_XsgqlVw ```
+hM7W94SoxAHBZb2Yv-SPEA # Subpackage Responsibilities
+8ApPD0s-p4Zn5wA0_vJUZg | Subpackage | Core Exports and Capabilities | Underlying Implementation |
+bLB3gpFNgSzN4EvR0J1-3w | `3tieto/cfcore/socket` | `pub(open) trait Transport`, `CfTransport`, `TlsMode` (`Off` / `On` / `StartTls`, `from_int` / `to_int`), `bytes_to_latin1` / `latin1_to_bytes` | Host `cloudflare:sockets` + a character bridge using fixed-width UTF-16 code units |
+sYO0NY1UM-rHLMZHA2M53g | `3tieto/cfcore/codec` | `base64_encode` / `base64_decode` (strict 4-byte alignment and padding validation), `hex_encode` / `hex_decode`, `CodecError` | `moonbitlang/core/encoding/base64` and `encoding/hex` |
+VNfZI972qVPjQKKcVtJ5eQ | `3tieto/cfcore/crypto` | `sha256`, `hmac_sha256`, `pbkdf2_sha256`, `random_bytes`, `normalize_password`, `md5` / `md5_hex` | Host WebCrypto + pure MoonBit MD5 |
+gUn0yLLJWkZiQR53Szz0YQ | `3tieto/cfcore/rt` | `run`, `run_noraise`, `spawn`, `spawn_task`, `Task::wait`, `pause` | Single-threaded $O(1)$ cooperative scheduling based on `@deque.Deque` |
+5SGIUDMHusAZeYLHiVhuXA In pure JSPI scenarios, higher-level connection and query functions require no additional `async` annotation and can suspend directly at read/write boundaries. Import `3tieto/cfcore/rt` only as needed when subtasks must be split up for concurrent execution within MoonBit.
+gF6GhzB4hJxpc6axMaEsCA # Quick Example
+kLsydOV9Ol0eKKVlId-u-g Send and receive raw bytes using `@socket.CfTransport` and `@codec`:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+6T-OV4QeEd9ZknfWMnxHYg let conn = @socket.connect(
+Oa4hZrV-TxlZ580oja9CDA mode=@socket.TlsMode::from_int(tls_mode),
+II8Nuw3INPNtT9JmwIIWWA timeout_ms=3000,
+cx1DM_2dNUo9B6S2_AZrWA defer conn.close()
+PhTfT3yrq-kt-GHvYD1ulQ let _ = conn.write(b"PING\r\n")
+1RyUSTN86Td-7r8a9gt0sw if conn.read() is Some(chunk) {
+3LRAnxbs90T9SlSj9GRNww let _ = @codec.hex_encode(chunk)
+j9puHgaNvpb1sY_XsgqlVw ```
+JM-mQnwyeEfHDzv62cO-mw To write your own in-memory mock for protocol testing, simply implement the open `@socket.Transport` trait directly.
+-7yXEGJgJaoC2uGAX9-bEA # Host Glue Contract
+y_FXqVexIntjPLyd71CfQQ The `socket` and `crypto` subpackages rely on the JS host to provide the corresponding functions via the `env` import table:
+_NFZZ4MZruS7uCuG__F-Yg `socket`: `env.socket_connect`, `socket_write`, `socket_read`, `socket_start_tls`, `socket_close`, `socket_set_timeout`, `socket_error`; see `src/worker/socket.js` in the repository.
+tfpfxx-uVqLxVjY1jwZ_gg `crypto`: `env.crypto_random`, `crypto_sha256`, `crypto_hmac_sha256`, `crypto_pbkdf2_sha256`, `crypto_normalize`; see `src/worker/crypto.js` in the repository.
+_XWR4T-WJLILEM44fZHMdA Asynchronous host functions must be wrapped with `WebAssembly.Suspending`, and binary payloads are passed back and forth as strings with one UTF-16 code unit per byte, preventing additional UTF-8 encoding/decoding from corrupting raw bytes. See `src/worker/wasm.js` and `src/worker/bytes.js` for implementation details.
+PXLEI0TSsA_K6XIKUdoTbg # Development and Testing
+I94HjZ11rkDza0eY1HhnGA Run checks and tests from the workspace root:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+AoJD7Vsm1wozAoUMvjIiYg moon test --target wasm-gc -p 3tieto/cfcore/codec -p 3tieto/cfcore/crypto -p 3tieto/cfcore/socket -p 3tieto/cfcore/rt
+j9puHgaNvpb1sY_XsgqlVw ```
+lBmkQVP3YTGfPlihhBsWeQ Do not pull `env.socket_*` or `env.crypto_*` host symbols into unit test paths that run independently; otherwise, the `moon test` runner may fail to instantiate because the host modules are missing.
+3YmFUAQ9sUfcJxYlUl0pvg # License
+86rel5q6xp7J9auDcO2IBA MIT; see `LICENSE` in the repository root.

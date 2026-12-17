@@ -72,12 +72,7 @@ test "parse row description and data row" {
   assert_eq(columns[1].name, "name")
   assert_eq(columns[1].type_oid, 25)
 
-  let row = concat([
-    be16_bytes(2),
-    be32_bytes(3),
-    b"123",
-    be32_bytes(-1),
-  ])
+  let row = concat([be16_bytes(2), be32_bytes(3), b"123", be32_bytes(-1)])
   let values = @cfpg.parse_data_row(row, columns)
   assert_eq(values.length(), 2)
   match values[0] {
@@ -95,15 +90,27 @@ test "parse bytea hex and bool values" {
   let desc = concat([
     be16_bytes(2),
     b"b\x00",
-    be32_bytes(0), be16_bytes(0), be32_bytes(17), be16_bytes(-1), be32_bytes(-1), be16_bytes(0),
+    be32_bytes(0),
+    be16_bytes(0),
+    be32_bytes(17),
+    be16_bytes(-1),
+    be32_bytes(-1),
+    be16_bytes(0),
     b"flag\x00",
-    be32_bytes(0), be16_bytes(0), be32_bytes(16), be16_bytes(1), be32_bytes(-1), be16_bytes(0),
+    be32_bytes(0),
+    be16_bytes(0),
+    be32_bytes(16),
+    be16_bytes(1),
+    be32_bytes(-1),
+    be16_bytes(0),
   ])
   let columns = @cfpg.parse_row_description(desc)
   let row = concat([
     be16_bytes(2),
-    be32_bytes(6), b"\\x6162",
-    be32_bytes(1), b"t",
+    be32_bytes(6),
+    b"\\x6162",
+    be32_bytes(1),
+    b"t",
   ])
   let values = @cfpg.parse_data_row(row, columns)
   match values[0] {
@@ -119,11 +126,7 @@ test "parse bytea hex and bool values" {
 ///|
 test "parse error response" {
   let payload = concat([
-    b"SERROR\x00",
-    b"C23505\x00",
-    b"Mduplicate key\x00",
-    b"Ddetail text\x00",
-    b"Hhint text\x00",
+    b"SERROR\x00", b"C23505\x00", b"Mduplicate key\x00", b"Ddetail text\x00", b"Hhint text\x00",
   ])
   let err = @cfpg.parse_error(payload)
   assert_eq(err.severity, "ERROR")
@@ -135,14 +138,56 @@ test "parse error response" {
 
 ///|
 test "parse parameter status backend key notification" {
-  let (name, value) = @cfpg.parse_parameter_status(b"server_version\x0016.0\x00")
+  let (name, value) = @cfpg.parse_parameter_status(
+    b"server_version\x0016.0\x00",
+  )
   assert_eq(name, "server_version")
   assert_eq(value, "16.0")
-  let (pid, key) = @cfpg.parse_backend_key(concat([be32_bytes(7), be32_bytes(9)]))
+  let (pid, key) = @cfpg.parse_backend_key(
+    concat([be32_bytes(7), be32_bytes(9)]),
+  )
   assert_eq(pid, 7)
   assert_eq(key, 9)
-  let (npid, channel, message) = @cfpg.parse_notification(concat([be32_bytes(5), b"chan\x00msg\x00"]))
+  let (npid, channel, message) = @cfpg.parse_notification(
+    concat([be32_bytes(5), b"chan\x00msg\x00"]),
+  )
   assert_eq(npid, 5)
   assert_eq(channel, "chan")
   assert_eq(message, "msg")
+}
+
+///|
+test "parse binary int8 and float8 values" {
+  let desc = concat([
+    be16_bytes(2),
+    b"n\x00",
+    be32_bytes(0),
+    be16_bytes(0),
+    be32_bytes(20),
+    be16_bytes(8),
+    be32_bytes(-1),
+    be16_bytes(1),
+    b"f\x00",
+    be32_bytes(0),
+    be16_bytes(0),
+    be32_bytes(701),
+    be16_bytes(8),
+    be32_bytes(-1),
+    be16_bytes(1),
+  ])
+  let columns = @cfpg.parse_row_description(desc)
+  let int_buf = @buffer.Buffer(capacity=8)
+  int_buf.write_int64_be(-42L)
+  let float_buf = @buffer.Buffer(capacity=8)
+  float_buf.write_uint64_be((3.5 : Double).reinterpret_as_uint64())
+  let row = concat([
+    be16_bytes(2),
+    be32_bytes(8),
+    int_buf.to_bytes(),
+    be32_bytes(8),
+    float_buf.to_bytes(),
+  ])
+  let values = @cfpg.parse_data_row(row, columns)
+  assert_eq(values[0].as_int(), Some(-42L))
+  assert_eq(values[1].as_float(), Some(3.5))
 }

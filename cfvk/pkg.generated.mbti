@@ -108,7 +108,7 @@ pub const CMD_ZREM : String = "ZREM"
 
 pub const CMD_ZSCORE : String = "ZSCORE"
 
-pub async fn append(Client, String, String) -> Int64 raise ValkeyError
+pub fn append(Client, String, String) -> Int64 raise ValkeyError
 
 pub fn args_append(String, String) -> Array[Arg]
 
@@ -218,21 +218,23 @@ pub fn boolean(Bool) -> Arg
 
 pub let command_names : Array[(String, String)]
 
-pub async fn connect(String, port? : Int32, username? : String?, password? : String?, database? : Int32?, tls? : @socket.TlsMode, connect_timeout_ms? : Int32, timeout_ms? : Int32, client_name? : String?) -> Client raise ValkeyError
+pub fn connect(String, port? : Int32, username? : String?, password? : String?, database? : Int32?, tls? : @socket.TlsMode, connect_timeout_ms? : Int32, timeout_ms? : Int32, client_name? : String?) -> Client raise ValkeyError
+
+pub fn connect_with(&@socket.Transport, username? : String?, password? : String?, database? : Int32?, timeout_ms? : Int32, client_name? : String?) -> Client raise ValkeyError
 
 pub fn decode_all(Bytes) -> Array[Resp] raise RespError
 
-pub async fn decr(Client, String) -> Int64 raise ValkeyError
+pub fn decr(Client, String) -> Int64 raise ValkeyError
 
-pub async fn decr_by(Client, String, Int64) -> Int64 raise ValkeyError
+pub fn decr_by(Client, String, Int64) -> Int64 raise ValkeyError
 
-pub async fn del(Client, Array[String]) -> Int64 raise ValkeyError
+pub fn del(Client, Array[String]) -> Int64 raise ValkeyError
 
-pub async fn del_one(Client, String) -> Bool raise ValkeyError
+pub fn del_one(Client, String) -> Bool raise ValkeyError
 
-pub async fn discard(Client) -> Bool raise ValkeyError
+pub fn discard(Client) -> Bool raise ValkeyError
 
-pub async fn echo(Client, String) -> String raise ValkeyError
+pub fn echo(Client, String) -> String raise ValkeyError
 
 pub fn encode_command(Array[Arg]) -> Bytes
 
@@ -240,127 +242,127 @@ pub fn encode_pipeline(Array[Array[Arg]]) -> Bytes
 
 pub fn encode_text_command(Array[String]) -> Bytes
 
-pub async fn exec(Client) -> Array[Resp]? raise ValkeyError
+pub fn exec(Client) -> Array[Resp]? raise ValkeyError
 
-pub async fn exists(Client, Array[String]) -> Int64 raise ValkeyError
+pub fn exists(Client, Array[String]) -> Int64 raise ValkeyError
 
-pub async fn expire(Client, String, Int64) -> Bool raise ValkeyError
+pub fn expire(Client, String, Int64) -> Bool raise ValkeyError
 
 pub fn float(Double) -> Arg
 
-pub async fn get(Client, String) -> String? raise ValkeyError
+pub fn get(Client, String) -> String? raise ValkeyError
 
-pub async fn get_bytes(Client, String) -> Bytes? raise ValkeyError
+pub fn get_bytes(Client, String) -> Bytes? raise ValkeyError
 
-pub async fn getset(Client, String, String) -> String? raise ValkeyError
+pub fn getset(Client, String, String) -> String? raise ValkeyError
 
-pub async fn hdel(Client, String, Array[String]) -> Int64 raise ValkeyError
+pub fn hdel(Client, String, Array[String]) -> Int64 raise ValkeyError
 
 pub fn hello_args(username? : String?, password? : String?, client_name? : String?) -> Array[Arg]
 
-pub async fn hexists(Client, String, String) -> Bool raise ValkeyError
+pub fn hexists(Client, String, String) -> Bool raise ValkeyError
 
-pub async fn hget(Client, String, String) -> String? raise ValkeyError
+pub fn hget(Client, String, String) -> String? raise ValkeyError
 
-pub async fn hget_bytes(Client, String, String) -> Bytes? raise ValkeyError
+pub fn hget_bytes(Client, String, String) -> Bytes? raise ValkeyError
 
-pub async fn hgetall(Client, String) -> Map[String, String] raise ValkeyError
+pub fn hgetall(Client, String) -> Map[String, String] raise ValkeyError
 
-pub async fn hincrby(Client, String, String, Int64) -> Int64 raise ValkeyError
+pub fn hincrby(Client, String, String, Int64) -> Int64 raise ValkeyError
 
-pub async fn hkeys(Client, String) -> Array[String] raise ValkeyError
+pub fn hkeys(Client, String) -> Array[String] raise ValkeyError
 
-pub async fn hlen(Client, String) -> Int64 raise ValkeyError
+pub fn hlen(Client, String) -> Int64 raise ValkeyError
 
-pub async fn hscan(Client, String, String, pattern? : String?, count? : Int64?) -> (String, Map[String, String]) raise ValkeyError
+pub fn hscan(Client, String, String, pattern? : String?, count? : Int64?) -> (String, Map[String, String]) raise ValkeyError
 
-pub async fn hset(Client, String, Array[(String, String)]) -> Int64 raise ValkeyError
+pub fn hset(Client, String, Array[(String, String)]) -> Int64 raise ValkeyError
 
-pub async fn hset_one(Client, String, String, String) -> Bool raise ValkeyError
+pub fn hset_one(Client, String, String, String) -> Bool raise ValkeyError
 
-pub async fn hvals(Client, String) -> Array[String] raise ValkeyError
+pub fn hvals(Client, String) -> Array[String] raise ValkeyError
 
-pub async fn incr(Client, String) -> Int64 raise ValkeyError
+pub fn incr(Client, String) -> Int64 raise ValkeyError
 
-pub async fn incr_by(Client, String, Int64) -> Int64 raise ValkeyError
+pub fn incr_by(Client, String, Int64) -> Int64 raise ValkeyError
 
 pub fn int(Int64) -> Arg
 
-pub async fn llen(Client, String) -> Int64 raise ValkeyError
+pub fn llen(Client, String) -> Int64 raise ValkeyError
 
-pub async fn lpop(Client, String) -> String? raise ValkeyError
+pub fn lpop(Client, String) -> String? raise ValkeyError
 
-pub async fn lpush(Client, String, Array[String]) -> Int64 raise ValkeyError
+pub fn lpush(Client, String, Array[String]) -> Int64 raise ValkeyError
 
-pub async fn lrange(Client, String, Int64, Int64) -> Array[String] raise ValkeyError
+pub fn lrange(Client, String, Int64, Int64) -> Array[String] raise ValkeyError
 
-pub async fn mget(Client, Array[String]) -> Array[String?] raise ValkeyError
+pub fn mget(Client, Array[String]) -> Array[String?] raise ValkeyError
 
-pub async fn mget_bytes(Client, Array[String]) -> Array[Bytes?] raise ValkeyError
+pub fn mget_bytes(Client, Array[String]) -> Array[Bytes?] raise ValkeyError
 
-pub async fn mset(Client, Array[(String, String)]) -> Bool raise ValkeyError
+pub fn mset(Client, Array[(String, String)]) -> Bool raise ValkeyError
 
-pub async fn multi(Client) -> Bool raise ValkeyError
+pub fn multi(Client) -> Bool raise ValkeyError
 
-pub async fn pexpire(Client, String, Int64) -> Bool raise ValkeyError
+pub fn pexpire(Client, String, Int64) -> Bool raise ValkeyError
 
-pub async fn ping(Client) -> String raise ValkeyError
+pub fn ping(Client) -> String raise ValkeyError
 
-pub async fn pipeline(Client, Array[Array[Arg]]) -> Array[Resp] raise ValkeyError
+pub fn pipeline(Client, Array[Array[Arg]]) -> Array[Resp] raise ValkeyError
 
-pub async fn pipeline_text(Client, Array[Array[String]]) -> Array[Resp] raise ValkeyError
+pub fn pipeline_text(Client, Array[Array[String]]) -> Array[Resp] raise ValkeyError
 
-pub async fn pttl(Client, String) -> Int64 raise ValkeyError
+pub fn pttl(Client, String) -> Int64 raise ValkeyError
 
-pub async fn rpop(Client, String) -> String? raise ValkeyError
+pub fn rpop(Client, String) -> String? raise ValkeyError
 
-pub async fn rpush(Client, String, Array[String]) -> Int64 raise ValkeyError
+pub fn rpush(Client, String, Array[String]) -> Int64 raise ValkeyError
 
-pub async fn sadd(Client, String, Array[String]) -> Int64 raise ValkeyError
+pub fn sadd(Client, String, Array[String]) -> Int64 raise ValkeyError
 
-pub async fn scan(Client, String, pattern? : String?, count? : Int64?, type_? : String?) -> (String, Array[String]) raise ValkeyError
+pub fn scan(Client, String, pattern? : String?, count? : Int64?, type_? : String?) -> (String, Array[String]) raise ValkeyError
 
-pub async fn scan_all(Client, pattern? : String?, count? : Int64?, type_? : String?) -> Array[String] raise ValkeyError
+pub fn scan_all(Client, pattern? : String?, count? : Int64?, type_? : String?) -> Array[String] raise ValkeyError
 
 pub fn scan_args(String, pattern? : String?, count? : Int64?, type_? : String?) -> Array[Arg]
 
-pub async fn scard(Client, String) -> Int64 raise ValkeyError
+pub fn scard(Client, String) -> Int64 raise ValkeyError
 
-pub async fn set(Client, String, String, ex? : Int64?, px? : Int64?, nx? : Bool, xx? : Bool, keep_ttl? : Bool, get? : Bool) -> String? raise ValkeyError
+pub fn set(Client, String, String, ex? : Int64?, px? : Int64?, nx? : Bool, xx? : Bool, keep_ttl? : Bool, get? : Bool) -> String? raise ValkeyError
 
-pub async fn set_bytes(Client, String, Bytes, ex? : Int64?, px? : Int64?, nx? : Bool, xx? : Bool, keep_ttl? : Bool, get? : Bool) -> String? raise ValkeyError
+pub fn set_bytes(Client, String, Bytes, ex? : Int64?, px? : Int64?, nx? : Bool, xx? : Bool, keep_ttl? : Bool, get? : Bool) -> String? raise ValkeyError
 
-pub async fn setnx(Client, String, String) -> Bool raise ValkeyError
+pub fn setnx(Client, String, String) -> Bool raise ValkeyError
 
-pub async fn sismember(Client, String, String) -> Bool raise ValkeyError
+pub fn sismember(Client, String, String) -> Bool raise ValkeyError
 
-pub async fn smembers(Client, String) -> Array[String] raise ValkeyError
+pub fn smembers(Client, String) -> Array[String] raise ValkeyError
 
-pub async fn srem(Client, String, Array[String]) -> Int64 raise ValkeyError
+pub fn srem(Client, String, Array[String]) -> Int64 raise ValkeyError
 
-pub async fn sscan(Client, String, String, pattern? : String?, count? : Int64?) -> (String, Array[String]) raise ValkeyError
+pub fn sscan(Client, String, String, pattern? : String?, count? : Int64?) -> (String, Array[String]) raise ValkeyError
 
-pub async fn strlen(Client, String) -> Int64 raise ValkeyError
+pub fn strlen(Client, String) -> Int64 raise ValkeyError
 
 pub fn text(String) -> Arg
 
-pub async fn transaction(Client, Array[Array[Arg]]) -> Array[Resp] raise ValkeyError
+pub fn transaction(Client, Array[Array[Arg]]) -> Array[Resp] raise ValkeyError
 
-pub async fn ttl(Client, String) -> Int64 raise ValkeyError
+pub fn ttl(Client, String) -> Int64 raise ValkeyError
 
-pub async fn zadd(Client, String, Array[(Double, String)]) -> Int64 raise ValkeyError
+pub fn zadd(Client, String, Array[(Double, String)]) -> Int64 raise ValkeyError
 
-pub async fn zcard(Client, String) -> Int64 raise ValkeyError
+pub fn zcard(Client, String) -> Int64 raise ValkeyError
 
-pub async fn zincrby(Client, String, Double, String) -> Double raise ValkeyError
+pub fn zincrby(Client, String, Double, String) -> Double raise ValkeyError
 
-pub async fn zrange(Client, String, Int64, Int64) -> Array[String] raise ValkeyError
+pub fn zrange(Client, String, Int64, Int64) -> Array[String] raise ValkeyError
 
-pub async fn zrange_with_scores(Client, String, Int64, Int64) -> Array[(String, Double)] raise ValkeyError
+pub fn zrange_with_scores(Client, String, Int64, Int64) -> Array[(String, Double)] raise ValkeyError
 
-pub async fn zrem(Client, String, Array[String]) -> Int64 raise ValkeyError
+pub fn zrem(Client, String, Array[String]) -> Int64 raise ValkeyError
 
-pub async fn zscore(Client, String, String) -> Double? raise ValkeyError
+pub fn zscore(Client, String, String) -> Double? raise ValkeyError
 
 // Errors
 pub suberror RespError {
@@ -374,7 +376,7 @@ pub suberror ValkeyError {
 pub fn ValkeyError::message(Self) -> String
 
 // Types and methods
-pub enum Arg {
+pub(all) enum Arg {
   Text(String)
   Bin(Bytes)
   Int(Int64)
@@ -386,8 +388,8 @@ pub struct Client {
   // private fields
 }
 pub fn Client::close(Self) -> Unit
-pub async fn Client::cmd(Self, Array[Arg]) -> Resp raise ValkeyError
-pub async fn Client::cmd_text(Self, Array[String]) -> Resp raise ValkeyError
+pub fn Client::cmd(Self, Array[Arg]) -> Resp raise ValkeyError
+pub fn Client::cmd_text(Self, Array[String]) -> Resp raise ValkeyError
 pub fn Client::is_closed(Self) -> Bool
 pub fn Client::send_encoded(Self, Bytes) -> Resp raise ValkeyError
 pub fn Client::send_pipeline_raw(Self, Bytes, Int32) -> Array[Resp] raise ValkeyError
@@ -400,7 +402,7 @@ pub fn Decoder::Decoder() -> Self
 pub fn Decoder::feed(Self, BytesView) -> Array[Resp] raise RespError
 pub fn Decoder::pending_length(Self) -> Int32
 
-pub enum Resp {
+pub(all) enum Resp {
   Simple(String)
   Bulk(Bytes)
   Int(Int64)

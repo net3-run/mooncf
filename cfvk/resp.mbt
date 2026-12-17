@@ -1,6 +1,6 @@
 ///|
 /// RESP3 value model. Bulk payloads stay as bytes for binary safety.
-pub enum Resp {
+pub(all) enum Resp {
   Simple(String)
   Bulk(Bytes)
   Int(Int64)
@@ -19,7 +19,7 @@ pub enum Resp {
 
 ///|
 /// Command argument. Text is encoded as UTF-8; Bin is sent as-is.
-pub enum Arg {
+pub(all) enum Arg {
   Text(String)
   Bin(Bytes)
   Int(Int64)
@@ -77,37 +77,23 @@ pub fn Resp::as_int(self : Resp) -> Int64? {
     Int(i) => Some(i)
     Bulk(b) | BlobError(b) => {
       let s = @utf8.decode_lossy(b)
-      try {
-        Some(@string.parse_int64(s))
-      } catch {
+      Some(@string.parse_int64(s)) catch {
         _ => None
       }
     }
-    Simple(s) => {
-      try {
-        Some(@string.parse_int64(s))
-      } catch {
-        _ => None
-      }
-    }
+    Simple(s) => Some(@string.parse_int64(s)) catch { _ => None }
     _ => None
   }
 }
 
 ///|
 pub fn Resp::is_null(self : Resp) -> Bool {
-  match self {
-    Null => true
-    _ => false
-  }
+  self is Null
 }
 
 ///|
 pub fn Resp::is_error(self : Resp) -> Bool {
-  match self {
-    Error(_) | BlobError(_) => true
-    _ => false
-  }
+  self is (Error(_) | BlobError(_))
 }
 
 ///|

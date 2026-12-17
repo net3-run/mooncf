@@ -30,15 +30,4 @@ export const charsToBytes = (chars) => {
       part_li.push(String.fromCharCode.apply(null, view.subarray(offset, end)));
     }
     return part_li.length === 1 ? part_li[0] : part_li.join("");
-  },
-  concatBytes = (chunk_li) => {
-    let total = 0;
-    for (const chunk of chunk_li) total += chunk.length;
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunk_li) {
-      out.set(chunk, offset);
-      offset += chunk.length;
-    }
-    return out;
-  };
+  }

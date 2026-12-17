@@ -36,13 +36,9 @@ fn reply_bytes_opt(resp : Resp) -> Bytes? raise ValkeyError {
 
 ///|
 fn reply_int(resp : Resp) -> Int64 raise ValkeyError {
-  match resp {
-    Int(value) => value
-    _ =>
-      match resp.as_int() {
-        Some(value) => value
-        None => raise ValkeyError("expected integer reply from Valkey")
-      }
+  match resp.as_int() {
+    Some(value) => value
+    None => raise ValkeyError("expected integer reply from Valkey")
   }
 }
 
@@ -56,15 +52,18 @@ fn reply_ok(resp : Resp) -> Bool raise ValkeyError {
 }
 
 ///|
-fn push_set_options(
-  args : Array[Arg],
+fn set_arg(
+  conn : Client,
+  key : String,
+  value : Arg,
   ex~ : Int64? = None,
   px~ : Int64? = None,
   nx~ : Bool = false,
   xx~ : Bool = false,
   keep_ttl~ : Bool = false,
   get~ : Bool = false,
-) -> Unit {
+) -> String? raise ValkeyError {
+  let args : Array[Arg] = [text("SET"), text(key), value]
   if nx {
     args.push(text("NX"))
   }
@@ -74,51 +73,61 @@ fn push_set_options(
   if get {
     args.push(text("GET"))
   }
-  match ex {
-    Some(seconds) => {
-      args.push(text("EX"))
-      args.push(int(seconds))
-    }
-    None => ()
+  if ex is Some(seconds) {
+    args.push(text("EX"))
+    args.push(int(seconds))
   }
-  match px {
-    Some(ms) => {
-      args.push(text("PX"))
-      args.push(int(ms))
-    }
-    None => ()
+  if px is Some(ms) {
+    args.push(text("PX"))
+    args.push(int(ms))
   }
   if keep_ttl {
     args.push(text("KEEPTTL"))
   }
+  reply_text_opt(conn.cmd(args))
 }
 
 ///|
-pub async fn ping(conn : Client) -> String raise ValkeyError {
-  let resp = conn.cmd_text(["PING"])
-  reply_text(resp)
+fn[T] mget_with(
+  conn : Client,
+  keys : Array[String],
+  decode : (Resp) -> T raise ValkeyError,
+) -> Array[T] raise ValkeyError {
+  match conn.cmd(args_mget(keys)) {
+    Null => []
+    Array(items) => {
+      let out : Array[T] = []
+      for item in items {
+        out.push(decode(item))
+      }
+      out
+    }
+    _ => raise ValkeyError("expected array reply from MGET")
+  }
 }
 
 ///|
-pub async fn echo(conn : Client, message : String) -> String raise ValkeyError {
-  let resp = conn.cmd([text("ECHO"), text(message)])
-  reply_text(resp)
+pub fn ping(conn : Client) -> String raise ValkeyError {
+  reply_text(conn.cmd(args_ping()))
 }
 
 ///|
-pub async fn get(conn : Client, key : String) -> String? raise ValkeyError {
-  let resp = conn.cmd([text("GET"), text(key)])
-  reply_text_opt(resp)
+pub fn echo(conn : Client, message : String) -> String raise ValkeyError {
+  reply_text(conn.cmd(args_echo(message)))
 }
 
 ///|
-pub async fn get_bytes(conn : Client, key : String) -> Bytes? raise ValkeyError {
-  let resp = conn.cmd([text("GET"), text(key)])
-  reply_bytes_opt(resp)
+pub fn get(conn : Client, key : String) -> String? raise ValkeyError {
+  reply_text_opt(conn.cmd(args_get(key)))
 }
 
 ///|
-pub async fn set(
+pub fn get_bytes(conn : Client, key : String) -> Bytes? raise ValkeyError {
+  reply_bytes_opt(conn.cmd(args_get(key)))
+}
+
+///|
+pub fn set(
   conn : Client,
   key : String,
   value : String,
@@ -129,14 +138,11 @@ pub async fn set(
   keep_ttl~ : Bool = false,
   get~ : Bool = false,
 ) -> String? raise ValkeyError {
-  let args : Array[Arg] = [text("SET"), text(key), text(value)]
-  push_set_options(args, ex~, px~, nx~, xx~, keep_ttl~, get~)
-  let resp = conn.cmd(args)
-  reply_text_opt(resp)
+  set_arg(conn, key, text(value), ex~, px~, nx~, xx~, keep_ttl~, get~)
 }
 
 ///|
-pub async fn set_bytes(
+pub fn set_bytes(
   conn : Client,
   key : String,
   value : Bytes,
@@ -147,143 +153,132 @@ pub async fn set_bytes(
   keep_ttl~ : Bool = false,
   get~ : Bool = false,
 ) -> String? raise ValkeyError {
-  let args : Array[Arg] = [text("SET"), text(key), bin(value)]
-  push_set_options(args, ex~, px~, nx~, xx~, keep_ttl~, get~)
-  let resp = conn.cmd(args)
-  reply_text_opt(resp)
+  set_arg(conn, key, bin(value), ex~, px~, nx~, xx~, keep_ttl~, get~)
 }
 
 ///|
-pub async fn setnx(conn : Client, key : String, value : String) -> Bool raise ValkeyError {
-  match set(conn, key, value, nx=true) {
-    Some(_) => true
-    None => false
-  }
+pub fn setnx(
+  conn : Client,
+  key : String,
+  value : String,
+) -> Bool raise ValkeyError {
+  set(conn, key, value, nx=true) is Some(_)
 }
 
 ///|
-pub async fn del(conn : Client, keys : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("DEL")]
-  for key in keys {
-    args.push(text(key))
-  }
-  reply_int(conn.cmd(args))
+pub fn del(conn : Client, keys : Array[String]) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_del(keys)))
 }
 
 ///|
-pub async fn del_one(conn : Client, key : String) -> Bool raise ValkeyError {
+pub fn del_one(conn : Client, key : String) -> Bool raise ValkeyError {
   del(conn, [key]) > 0L
 }
 
 ///|
-pub async fn exists(conn : Client, keys : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("EXISTS")]
-  for key in keys {
-    args.push(text(key))
-  }
-  reply_int(conn.cmd(args))
+pub fn exists(conn : Client, keys : Array[String]) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_exists(keys)))
 }
 
 ///|
-pub async fn expire(conn : Client, key : String, seconds : Int64) -> Bool raise ValkeyError {
-  reply_int(conn.cmd([text("EXPIRE"), text(key), int(seconds)])) > 0L
+pub fn expire(
+  conn : Client,
+  key : String,
+  seconds : Int64,
+) -> Bool raise ValkeyError {
+  reply_int(conn.cmd(args_expire(key, seconds))) > 0L
 }
 
 ///|
-pub async fn pexpire(conn : Client, key : String, ms : Int64) -> Bool raise ValkeyError {
-  reply_int(conn.cmd([text("PEXPIRE"), text(key), int(ms)])) > 0L
+pub fn pexpire(
+  conn : Client,
+  key : String,
+  ms : Int64,
+) -> Bool raise ValkeyError {
+  reply_int(conn.cmd(args_pexpire(key, ms))) > 0L
 }
 
 ///|
-pub async fn ttl(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("TTL"), text(key)]))
+pub fn ttl(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_ttl(key)))
 }
 
 ///|
-pub async fn pttl(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("PTTL"), text(key)]))
+pub fn pttl(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_pttl(key)))
 }
 
 ///|
-pub async fn incr(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("INCR"), text(key)]))
+pub fn incr(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_incr(key)))
 }
 
 ///|
-pub async fn incr_by(conn : Client, key : String, delta : Int64) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("INCRBY"), text(key), int(delta)]))
+pub fn incr_by(
+  conn : Client,
+  key : String,
+  delta : Int64,
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_incrby(key, delta)))
 }
 
 ///|
-pub async fn decr(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("DECR"), text(key)]))
+pub fn decr(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_decr(key)))
 }
 
 ///|
-pub async fn decr_by(conn : Client, key : String, delta : Int64) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("DECRBY"), text(key), int(delta)]))
+pub fn decr_by(
+  conn : Client,
+  key : String,
+  delta : Int64,
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_decrby(key, delta)))
 }
 
 ///|
-pub async fn mget(conn : Client, keys : Array[String]) -> Array[String?] raise ValkeyError {
-  let args : Array[Arg] = [text("MGET")]
-  for key in keys {
-    args.push(text(key))
-  }
-  match conn.cmd(args) {
-    Null => []
-    Array(items) => {
-      let out : Array[String?] = []
-      for item in items {
-        out.push(reply_text_opt(item))
-      }
-      out
-    }
-    _ => raise ValkeyError("expected array reply from MGET")
-  }
+pub fn mget(
+  conn : Client,
+  keys : Array[String],
+) -> Array[String?] raise ValkeyError {
+  mget_with(conn, keys, reply_text_opt)
 }
 
 ///|
-pub async fn mget_bytes(conn : Client, keys : Array[String]) -> Array[Bytes?] raise ValkeyError {
-  let args : Array[Arg] = [text("MGET")]
-  for key in keys {
-    args.push(text(key))
-  }
-  match conn.cmd(args) {
-    Null => []
-    Array(items) => {
-      let out : Array[Bytes?] = []
-      for item in items {
-        out.push(reply_bytes_opt(item))
-      }
-      out
-    }
-    _ => raise ValkeyError("expected array reply from MGET")
-  }
+pub fn mget_bytes(
+  conn : Client,
+  keys : Array[String],
+) -> Array[Bytes?] raise ValkeyError {
+  mget_with(conn, keys, reply_bytes_opt)
 }
 
 ///|
-pub async fn mset(conn : Client, pairs : Array[(String, String)]) -> Bool raise ValkeyError {
-  let args : Array[Arg] = [text("MSET")]
-  for pair in pairs {
-    args.push(text(pair.0))
-    args.push(text(pair.1))
-  }
-  reply_ok(conn.cmd(args))
+pub fn mset(
+  conn : Client,
+  pairs : Array[(String, String)],
+) -> Bool raise ValkeyError {
+  reply_ok(conn.cmd(args_mset(pairs)))
 }
 
 ///|
-pub async fn strlen(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("STRLEN"), text(key)]))
+pub fn strlen(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_strlen(key)))
 }
 
 ///|
-pub async fn append(conn : Client, key : String, value : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("APPEND"), text(key), text(value)]))
+pub fn append(
+  conn : Client,
+  key : String,
+  value : String,
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_append(key, value)))
 }
 
 ///|
-pub async fn getset(conn : Client, key : String, value : String) -> String? raise ValkeyError {
-  let resp = conn.cmd([text("GETSET"), text(key), text(value)])
-  reply_text_opt(resp)
+pub fn getset(
+  conn : Client,
+  key : String,
+  value : String,
+) -> String? raise ValkeyError {
+  reply_text_opt(conn.cmd(args_getset(key, value)))
 }

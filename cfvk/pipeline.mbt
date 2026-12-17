@@ -2,28 +2,29 @@
 /// Pipeline and MULTI/EXEC transactions.
 
 ///|
-fn collect_replies(client : Client, count : Int32, out : Array[Resp]) -> Unit raise ValkeyError {
+fn collect_replies(
+  client : Client,
+  count : Int32,
+  out : Array[Resp],
+) -> Unit raise ValkeyError {
   while out.length() < count {
-    if !client.queue.is_empty() {
-      out.push(client.queue.remove(0))
+    if client.queue.pop_front() is Some(resp) {
+      out.push(resp)
       continue
     }
-    let chunk = try {
-      client.transport.read()
-    } catch {
+    let chunk = client.transport.read() catch {
       @socket.SocketError(msg) => raise ValkeyError(msg)
     }
     match chunk {
       Some(data) => {
-        let values = try {
-          client.decoder.feed(data)
-        } catch {
-          RespError(msg) => raise ValkeyError("RESP3 decode error: " + msg)
+        let values = client.decoder.feed(data) catch {
+          RespError(msg) => raise ValkeyError("RESP3 decode error: \{msg}")
         }
         for value in values {
-          match value {
-            Push(_) => client.pushes.push(value)
-            _ => client.queue.push(value)
+          if value is Push(_) {
+            client.pushes.push(value)
+          } else {
+            client.queue.push_back(value)
           }
         }
       }
@@ -40,16 +41,14 @@ pub fn Client::send_pipeline_raw(
   bytes : Bytes,
   count : Int32,
 ) -> Array[Resp] raise ValkeyError {
-  if self.closed || self.transport.is_closed() {
+  if self.is_closed() {
     raise ValkeyError("Valkey connection closed")
   }
-  let written = try {
-    self.transport.write(bytes)
-  } catch {
+  let written = self.transport.write(bytes) catch {
     @socket.SocketError(msg) => raise ValkeyError(msg)
   }
   if written != bytes.length() {
-    raise ValkeyError("Valkey short write")
+    raise ValkeyError("Valkey short write: \{written}/\{bytes.length()}")
   }
   let out : Array[Resp] = []
   collect_replies(self, count, out)
@@ -57,44 +56,38 @@ pub fn Client::send_pipeline_raw(
 }
 
 ///|
-pub async fn pipeline(
+pub fn pipeline(
   conn : Client,
   commands : Array[Array[Arg]],
 ) -> Array[Resp] raise ValkeyError {
-  let count = commands.length()
-  let bytes = encode_pipeline(commands)
-  conn.send_pipeline_raw(bytes, count)
+  conn.send_pipeline_raw(encode_pipeline(commands), commands.length())
 }
 
 ///|
-pub async fn pipeline_text(
+pub fn pipeline_text(
   conn : Client,
   commands : Array[Array[String]],
 ) -> Array[Resp] raise ValkeyError {
-  let count = commands.length()
-  let buf = @buffer.Buffer()
+  let buf = @buffer.Buffer(capacity=commands.length() * 32)
   for command in commands {
-    let encoded = encode_text_command(command)
-    buf.write_bytesview(encoded)
+    encode_text_args_to(buf, command)
   }
-  conn.send_pipeline_raw(buf.to_bytes(), count)
+  conn.send_pipeline_raw(buf.to_bytes(), commands.length())
 }
 
 ///|
-pub async fn multi(conn : Client) -> Bool raise ValkeyError {
-  let resp = conn.cmd_text(["MULTI"])
-  reply_ok(resp)
+pub fn multi(conn : Client) -> Bool raise ValkeyError {
+  reply_ok(conn.cmd(args_multi()))
 }
 
 ///|
-pub async fn discard(conn : Client) -> Bool raise ValkeyError {
-  let resp = conn.cmd_text(["DISCARD"])
-  reply_ok(resp)
+pub fn discard(conn : Client) -> Bool raise ValkeyError {
+  reply_ok(conn.cmd(args_discard()))
 }
 
 ///|
-pub async fn exec(conn : Client) -> Array[Resp]? raise ValkeyError {
-  match conn.cmd_text(["EXEC"]) {
+pub fn exec(conn : Client) -> Array[Resp]? raise ValkeyError {
+  match conn.cmd(args_exec()) {
     Null => None
     Array(items) => Some(items)
     _ => raise ValkeyError("expected array or null reply from EXEC")
@@ -103,16 +96,15 @@ pub async fn exec(conn : Client) -> Array[Resp]? raise ValkeyError {
 
 ///|
 /// Run MULTI + commands + EXEC in one pipelined round trip.
-pub async fn transaction(
+pub fn transaction(
   conn : Client,
   commands : Array[Array[Arg]],
 ) -> Array[Resp] raise ValkeyError {
-  let all : Array[Array[Arg]] = []
-  all.push([text("MULTI")])
+  let all : Array[Array[Arg]] = [args_multi()]
   for command in commands {
     all.push(command)
   }
-  all.push([text("EXEC")])
+  all.push(args_exec())
   let replies = pipeline(conn, all)
   if replies.length() != all.length() {
     raise ValkeyError("transaction reply count mismatch")
@@ -120,15 +112,15 @@ pub async fn transaction(
   // First reply must be +OK for MULTI.
   match replies[0] {
     Simple(s) if s == "OK" => ()
-    Error(s) => raise ValkeyError("MULTI failed: " + s)
+    Error(s) => raise ValkeyError("MULTI failed: \{s}")
     _ => raise ValkeyError("expected OK reply from MULTI")
   }
   let last = replies[replies.length() - 1]
   match last {
     Null => []
     Array(items) => items
-    Error(s) => raise ValkeyError("EXEC failed: " + s)
-    BlobError(b) => raise ValkeyError("EXEC failed: " + @utf8.decode_lossy(b))
+    Error(s) => raise ValkeyError("EXEC failed: \{s}")
+    BlobError(b) => raise ValkeyError("EXEC failed: \{@utf8.decode_lossy(b)}")
     _ => raise ValkeyError("expected array or null reply from EXEC")
   }
 }

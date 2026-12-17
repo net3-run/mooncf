@@ -1,7 +1,7 @@
 ///|
-async fn add_async(a : Int, b : Int) -> Int {
-  let result = a + b
-  result
+async fn add_async(a : Int32, b : Int32) -> Int32 {
+  @rt.pause()
+  a + b
 }
 
 ///|
@@ -12,7 +12,7 @@ test "rt run returns value" {
 
 ///|
 test "rt spawn and wait" {
-  let events : Array[Int] = []
+  let events : Array[Int32] = []
   let task = @rt.spawn_task(() => {
     events.push(1)
     @rt.pause()
@@ -30,7 +30,7 @@ test "rt spawn and wait" {
 }
 
 ///|
-async fn fail_async() -> Int raise {
+async fn fail_async() -> Int32 {
   @rt.pause()
   raise Failure::Failure("boom")
 }
@@ -50,4 +50,19 @@ test "rt propagates task error" {
   if !caught.contains("boom") {
     fail("expected boom error, got " + caught)
   }
+}
+
+///|
+test "rt multiple tasks finish without infinite loop" {
+  let ran : Array[Int32] = []
+  let t1 = @rt.spawn(() => ran.push(1))
+  let t2 = @rt.spawn(() => ran.push(2))
+  let sum = @rt.run(() => {
+    t1.wait()
+    t2.wait()
+    ran.length()
+  })
+  assert_eq(sum, 2)
+  assert_eq(t1.is_ready(), true)
+  assert_eq(t2.is_ready(), true)
 }

@@ -18,18 +18,9 @@ const config :Workerd.Config = (
           (name = "mooncf.wasm", wasm = embed "_build/mooncf.wasm")
         ],
         bindings = [
-          ( name = "UPSTREAM", service = "upstream" )
         ],
         compatibilityDate = "2026-12-01",
         compatibilityFlags = ["wasm_esm_integration_builtins"],
-      )
-    ),
-    ( name = "upstream",
-      worker = (
-        modules = [
-          (name = "upstream.js", esModule = embed "src/worker/upstream.js")
-        ],
-        compatibilityDate = "2026-12-01",
       )
     ),
   ],

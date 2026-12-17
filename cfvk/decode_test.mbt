@@ -60,7 +60,9 @@ test "decode RESP3 scalars" {
 test "decode RESP3 bulk binary verbatim blob error" {
   assert_eq(decode_one(b"$5\r\nhello\r\n"), "$5:hello")
   assert_eq(decode_one(b"$-1\r\n"), "_")
-  let raw = Bytes::from_array([b'$', b'3', b'\r', b'\n', b'\x00', b'\xff', b'a', b'\r', b'\n'])
+  let raw = Bytes::from_array([
+    b'$', b'3', b'\r', b'\n', b'\x00', b'\xff', b'a', b'\r', b'\n',
+  ])
   let values = @cfvk.decode_all(raw)
   match values[0] {
     @cfvk.Bulk(b) => {
@@ -77,10 +79,19 @@ test "decode RESP3 bulk binary verbatim blob error" {
 
 ///|
 test "decode RESP3 aggregates" {
-  assert_eq(decode_one(b"*3\r\n:1\r\n+two\r\n$5\r\nthree\r\n"), "*[:1,+two,$5:three]")
+  assert_eq(
+    decode_one(b"*3\r\n:1\r\n+two\r\n$5\r\nthree\r\n"),
+    "*[:1,+two,$5:three]",
+  )
   assert_eq(decode_one(b"~2\r\n+a\r\n+b\r\n"), "~[+a,+b]")
-  assert_eq(decode_one(b">3\r\n+message\r\n+ch\r\n+hi\r\n"), ">[+message,+ch,+hi]")
-  assert_eq(decode_one(b"%2\r\n+key\r\n:1\r\n+other\r\n:2\r\n"), "%[+key=>:1,+other=>:2]")
+  assert_eq(
+    decode_one(b">3\r\n+message\r\n+ch\r\n+hi\r\n"),
+    ">[+message,+ch,+hi]",
+  )
+  assert_eq(
+    decode_one(b"%2\r\n+key\r\n:1\r\n+other\r\n:2\r\n"),
+    "%[+key=>:1,+other=>:2]",
+  )
   assert_eq(decode_one(b"*-1\r\n"), "_")
   assert_eq(decode_one(b"%-1\r\n"), "_")
 }
@@ -99,9 +110,8 @@ test "decode arbitrary byte-by-byte split" {
   let data = b"*4\r\n$5\r\nhello\r\n%2\r\n+a\r\n:1\r\n+b\r\n:2\r\n$3\r\n\x00\xffx\r\n~1\r\n#t\r\n"
   let decoder = @cfvk.Decoder()
   let values : Array[@cfvk.Resp] = []
-  for i = 0; i < data.length(); i = i + 1 {
-    let chunk = Bytes::from_array(data[i:i + 1].to_array())
-    for value in decoder.feed(chunk) {
+  for i in 0..<data.length() {
+    for value in decoder.feed(data[i:i + 1]) {
       values.push(value)
     }
   }
@@ -116,13 +126,15 @@ test "decode arbitrary byte-by-byte split" {
 ///|
 test "decode error frames" {
   let messages : Array[String] = []
-  for bad in [b"@bad\r\n", b"$3\r\nabcXX", b"#x\r\n", b":notint\r\n", b"$5\r\nabc"] {
+  for
+    bad in [
+      b"@bad\r\n", b"$3\r\nabcXX", b"#x\r\n", b":notint\r\n", b"$5\r\nabc",
+    ] {
     try {
       let _ = @cfvk.decode_all(bad)
       messages.push("no error")
     } catch {
       @cfvk.RespError(msg) => messages.push(msg)
-      _ => messages.push("other error")
     }
   }
   assert_true(messages[0].length() > 0)

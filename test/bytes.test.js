@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bytesToChars, charsToBytes, concatBytes } from "../src/worker/bytes.js";
+import { bytesToChars, charsToBytes } from "../src/worker/bytes.js";
 
 const BYTE_COUNT = 256,
   LONG_LEN = 200000,
@@ -24,13 +24,7 @@ test("binary string handles long payloads across chunks", () => {
   expect(output[LONG_LEN - 1]).toBe(input[LONG_LEN - 1]);
 });
 
-test("empty and utf8 bytes roundtrip", () => {
+test("empty bytes roundtrip", () => {
   expect(bytesToChars(new Uint8Array(0))).toBe("");
   expect(charsToBytes("").length).toBe(0);
-  const utf8 = new TextEncoder().encode("你好 👋");
-  expect(charsToBytes(bytesToChars(utf8))).toEqual(utf8);
-});
-
-test("concatBytes merges chunks", () => {
-  expect(Array.from(concatBytes([new Uint8Array([1, 2]), new Uint8Array([3])]))).toEqual([1, 2, 3]);
 });

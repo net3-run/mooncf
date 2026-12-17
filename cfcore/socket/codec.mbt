@@ -2,12 +2,11 @@
 /// Convert raw bytes to a JS string with one byte per UTF-16 code unit.
 /// This is the zero-UTF-8-decode binary bridge used by wasm-gc host imports.
 pub fn bytes_to_latin1(bytes : BytesView) -> String {
-  let len = bytes.length()
-  let chars : Array[Char] = Array::make(len, '\u{0}')
-  for i = 0; i < len; i = i + 1 {
-    chars[i] = bytes[i].to_int().unsafe_to_char()
+  let sb = StringBuilder(capacity=bytes.length())
+  for b in bytes {
+    sb.write_char(b.to_int().unsafe_to_char())
   }
-  String::from_array(chars)
+  sb.to_string()
 }
 
 ///|

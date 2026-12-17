@@ -4,8 +4,7 @@
 ///|
 fn reply_array_items(resp : Resp) -> Array[Resp] raise ValkeyError {
   match resp {
-    Array(items) => items
-    Set(items) => items
+    Array(items) | Set(items) => items
     Null => []
     _ => raise ValkeyError("expected array/set reply from Valkey")
   }
@@ -16,9 +15,8 @@ fn reply_text_array(resp : Resp) -> Array[String] raise ValkeyError {
   let items = reply_array_items(resp)
   let out : Array[String] = []
   for item in items {
-    match item {
-      Null => ()
-      _ => out.push(reply_text(item))
+    if !(item is Null) {
+      out.push(reply_text(item))
     }
   }
   out
@@ -32,9 +30,7 @@ fn reply_double(resp : Resp) -> Double raise ValkeyError {
     _ =>
       match resp.as_text() {
         Some(text) =>
-          try {
-            @string.parse_double(text)
-          } catch {
+          @string.parse_double(text) catch {
             _ => raise ValkeyError("expected double reply from Valkey")
           }
         None => raise ValkeyError("expected double reply from Valkey")
@@ -43,9 +39,23 @@ fn reply_double(resp : Resp) -> Double raise ValkeyError {
 }
 
 ///|
-fn push_many(args : Array[Arg], values : Array[String]) -> Unit {
-  for value in values {
-    args.push(text(value))
+fn push_scan_options(
+  args : Array[Arg],
+  pattern~ : String? = None,
+  count~ : Int64? = None,
+  type_~ : String? = None,
+) -> Unit {
+  if pattern is Some(p) {
+    args.push(text("MATCH"))
+    args.push(text(p))
+  }
+  if count is Some(n) {
+    args.push(text("COUNT"))
+    args.push(int(n))
+  }
+  if type_ is Some(kind) {
+    args.push(text("TYPE"))
+    args.push(text(kind))
   }
 }
 
@@ -53,27 +63,34 @@ fn push_many(args : Array[Arg], values : Array[String]) -> Unit {
 // Hash
 
 ///|
-pub async fn hget(conn : Client, key : String, field : String) -> String? raise ValkeyError {
-  reply_text_opt(conn.cmd([text("HGET"), text(key), text(field)]))
+pub fn hget(
+  conn : Client,
+  key : String,
+  field : String,
+) -> String? raise ValkeyError {
+  reply_text_opt(conn.cmd(args_hget(key, field)))
 }
 
 ///|
-pub async fn hget_bytes(conn : Client, key : String, field : String) -> Bytes? raise ValkeyError {
-  reply_bytes_opt(conn.cmd([text("HGET"), text(key), text(field)]))
+pub fn hget_bytes(
+  conn : Client,
+  key : String,
+  field : String,
+) -> Bytes? raise ValkeyError {
+  reply_bytes_opt(conn.cmd(args_hget(key, field)))
 }
 
 ///|
-pub async fn hset(conn : Client, key : String, pairs : Array[(String, String)]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("HSET"), text(key)]
-  for pair in pairs {
-    args.push(text(pair.0))
-    args.push(text(pair.1))
-  }
-  reply_int(conn.cmd(args))
+pub fn hset(
+  conn : Client,
+  key : String,
+  pairs : Array[(String, String)],
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_hset(key, pairs)))
 }
 
 ///|
-pub async fn hset_one(
+pub fn hset_one(
   conn : Client,
   key : String,
   field : String,
@@ -83,8 +100,11 @@ pub async fn hset_one(
 }
 
 ///|
-pub async fn hgetall(conn : Client, key : String) -> Map[String, String] raise ValkeyError {
-  match conn.cmd([text("HGETALL"), text(key)]) {
+pub fn hgetall(
+  conn : Client,
+  key : String,
+) -> Map[String, String] raise ValkeyError {
+  match conn.cmd(args_hgetall(key)) {
     Map(pairs) => {
       let out : Map[String, String] = Map([])
       for pair in pairs {
@@ -106,39 +126,45 @@ pub async fn hgetall(conn : Client, key : String) -> Map[String, String] raise V
 }
 
 ///|
-pub async fn hdel(conn : Client, key : String, fields : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("HDEL"), text(key)]
-  push_many(args, fields)
-  reply_int(conn.cmd(args))
+pub fn hdel(
+  conn : Client,
+  key : String,
+  fields : Array[String],
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_hdel(key, fields)))
 }
 
 ///|
-pub async fn hexists(conn : Client, key : String, field : String) -> Bool raise ValkeyError {
-  reply_int(conn.cmd([text("HEXISTS"), text(key), text(field)])) > 0L
+pub fn hexists(
+  conn : Client,
+  key : String,
+  field : String,
+) -> Bool raise ValkeyError {
+  reply_int(conn.cmd(args_hexists(key, field))) > 0L
 }
 
 ///|
-pub async fn hincrby(
+pub fn hincrby(
   conn : Client,
   key : String,
   field : String,
   delta : Int64,
 ) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("HINCRBY"), text(key), text(field), int(delta)]))
+  reply_int(conn.cmd(args_hincrby(key, field, delta)))
 }
 
 ///|
-pub async fn hlen(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("HLEN"), text(key)]))
+pub fn hlen(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_hlen(key)))
 }
 
 ///|
-pub async fn hkeys(conn : Client, key : String) -> Array[String] raise ValkeyError {
+pub fn hkeys(conn : Client, key : String) -> Array[String] raise ValkeyError {
   reply_text_array(conn.cmd([text("HKEYS"), text(key)]))
 }
 
 ///|
-pub async fn hvals(conn : Client, key : String) -> Array[String] raise ValkeyError {
+pub fn hvals(conn : Client, key : String) -> Array[String] raise ValkeyError {
   reply_text_array(conn.cmd([text("HVALS"), text(key)]))
 }
 
@@ -146,126 +172,136 @@ pub async fn hvals(conn : Client, key : String) -> Array[String] raise ValkeyErr
 // List
 
 ///|
-pub async fn lpush(conn : Client, key : String, values : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("LPUSH"), text(key)]
-  push_many(args, values)
-  reply_int(conn.cmd(args))
+pub fn lpush(
+  conn : Client,
+  key : String,
+  values : Array[String],
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_lpush(key, values)))
 }
 
 ///|
-pub async fn rpush(conn : Client, key : String, values : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("RPUSH"), text(key)]
-  push_many(args, values)
-  reply_int(conn.cmd(args))
+pub fn rpush(
+  conn : Client,
+  key : String,
+  values : Array[String],
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_rpush(key, values)))
 }
 
 ///|
-pub async fn lpop(conn : Client, key : String) -> String? raise ValkeyError {
-  reply_text_opt(conn.cmd([text("LPOP"), text(key)]))
+pub fn lpop(conn : Client, key : String) -> String? raise ValkeyError {
+  reply_text_opt(conn.cmd(args_lpop(key)))
 }
 
 ///|
-pub async fn rpop(conn : Client, key : String) -> String? raise ValkeyError {
-  reply_text_opt(conn.cmd([text("RPOP"), text(key)]))
+pub fn rpop(conn : Client, key : String) -> String? raise ValkeyError {
+  reply_text_opt(conn.cmd(args_rpop(key)))
 }
 
 ///|
-pub async fn lrange(
+pub fn lrange(
   conn : Client,
   key : String,
   start : Int64,
   stop : Int64,
 ) -> Array[String] raise ValkeyError {
-  reply_text_array(conn.cmd([text("LRANGE"), text(key), int(start), int(stop)]))
+  reply_text_array(conn.cmd(args_lrange(key, start, stop)))
 }
 
 ///|
-pub async fn llen(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("LLEN"), text(key)]))
+pub fn llen(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_llen(key)))
 }
 
 // ---------------------------------------------------------------------------
 // Set
 
 ///|
-pub async fn sadd(conn : Client, key : String, members : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("SADD"), text(key)]
-  push_many(args, members)
-  reply_int(conn.cmd(args))
+pub fn sadd(
+  conn : Client,
+  key : String,
+  members : Array[String],
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_sadd(key, members)))
 }
 
 ///|
-pub async fn srem(conn : Client, key : String, members : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("SREM"), text(key)]
-  push_many(args, members)
-  reply_int(conn.cmd(args))
+pub fn srem(
+  conn : Client,
+  key : String,
+  members : Array[String],
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_srem(key, members)))
 }
 
 ///|
-pub async fn smembers(conn : Client, key : String) -> Array[String] raise ValkeyError {
-  reply_text_array(conn.cmd([text("SMEMBERS"), text(key)]))
+pub fn smembers(conn : Client, key : String) -> Array[String] raise ValkeyError {
+  reply_text_array(conn.cmd(args_smembers(key)))
 }
 
 ///|
-pub async fn sismember(conn : Client, key : String, member_name : String) -> Bool raise ValkeyError {
-  reply_int(conn.cmd([text("SISMEMBER"), text(key), text(member_name)])) > 0L
+pub fn sismember(
+  conn : Client,
+  key : String,
+  member_name : String,
+) -> Bool raise ValkeyError {
+  reply_int(conn.cmd(args_sismember(key, member_name))) > 0L
 }
 
 ///|
-pub async fn scard(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("SCARD"), text(key)]))
+pub fn scard(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_scard(key)))
 }
 
 // ---------------------------------------------------------------------------
 // ZSet
 
 ///|
-pub async fn zadd(
+pub fn zadd(
   conn : Client,
   key : String,
   members : Array[(Double, String)],
 ) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("ZADD"), text(key)]
-  for pair in members {
-    args.push(float(pair.0))
-    args.push(text(pair.1))
-  }
-  reply_int(conn.cmd(args))
+  reply_int(conn.cmd(args_zadd(key, members)))
 }
 
 ///|
-pub async fn zrem(conn : Client, key : String, members : Array[String]) -> Int64 raise ValkeyError {
-  let args : Array[Arg] = [text("ZREM"), text(key)]
-  push_many(args, members)
-  reply_int(conn.cmd(args))
+pub fn zrem(
+  conn : Client,
+  key : String,
+  members : Array[String],
+) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_zrem(key, members)))
 }
 
 ///|
-pub async fn zrange(
+pub fn zrange(
   conn : Client,
   key : String,
   start : Int64,
   stop : Int64,
 ) -> Array[String] raise ValkeyError {
-  reply_text_array(conn.cmd([text("ZRANGE"), text(key), int(start), int(stop)]))
+  reply_text_array(conn.cmd(args_zrange(key, start, stop)))
 }
 
 ///|
-pub async fn zrange_with_scores(
+pub fn zrange_with_scores(
   conn : Client,
   key : String,
   start : Int64,
   stop : Int64,
 ) -> Array[(String, Double)] raise ValkeyError {
-  let resp = conn.cmd([text("ZRANGE"), text(key), int(start), int(stop), text("WITHSCORES")])
-  let items = reply_array_items(resp)
+  let args = args_zrange(key, start, stop)
+  args.push(text("WITHSCORES"))
+  let items = reply_array_items(conn.cmd(args))
   let out : Array[(String, Double)] = []
   // RESP3 returns nested pairs; RESP2 style flat arrays are accepted too.
-  let nested = items.length() > 0 && items[0] is Array(_)
-  if nested {
+  if items.length() > 0 && items[0] is Array(_) {
     for item in items {
       match item {
-        Array(pair) if pair.length() == 2 => out.push((reply_text(pair[0]), reply_double(pair[1])))
+        Array(pair) if pair.length() == 2 =>
+          out.push((reply_text(pair[0]), reply_double(pair[1])))
         _ => raise ValkeyError("invalid ZRANGE WITHSCORES pair")
       }
     }
@@ -280,8 +316,12 @@ pub async fn zrange_with_scores(
 }
 
 ///|
-pub async fn zscore(conn : Client, key : String, member_name : String) -> Double? raise ValkeyError {
-  let resp = conn.cmd([text("ZSCORE"), text(key), text(member_name)])
+pub fn zscore(
+  conn : Client,
+  key : String,
+  member_name : String,
+) -> Double? raise ValkeyError {
+  let resp = conn.cmd(args_zscore(key, member_name))
   match resp {
     Null => None
     _ => Some(reply_double(resp))
@@ -289,18 +329,20 @@ pub async fn zscore(conn : Client, key : String, member_name : String) -> Double
 }
 
 ///|
-pub async fn zcard(conn : Client, key : String) -> Int64 raise ValkeyError {
-  reply_int(conn.cmd([text("ZCARD"), text(key)]))
+pub fn zcard(conn : Client, key : String) -> Int64 raise ValkeyError {
+  reply_int(conn.cmd(args_zcard(key)))
 }
 
 ///|
-pub async fn zincrby(
+pub fn zincrby(
   conn : Client,
   key : String,
   delta : Double,
   member_name : String,
 ) -> Double raise ValkeyError {
-  reply_double(conn.cmd([text("ZINCRBY"), text(key), float(delta), text(member_name)]))
+  reply_double(
+    conn.cmd([text("ZINCRBY"), text(key), float(delta), text(member_name)]),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -313,45 +355,22 @@ pub fn scan_args(
   count~ : Int64? = None,
   type_~ : String? = None,
 ) -> Array[Arg] {
-  let args : Array[Arg] = [text("SCAN"), text(cursor)]
-  match pattern {
-    Some(pattern) => {
-      args.push(text("MATCH"))
-      args.push(text(pattern))
-    }
-    None => ()
-  }
-  match count {
-    Some(n) => {
-      args.push(text("COUNT"))
-      args.push(int(n))
-    }
-    None => ()
-  }
-  match type_ {
-    Some(kind) => {
-      args.push(text("TYPE"))
-      args.push(text(kind))
-    }
-    None => ()
-  }
+  let args = args_scan(cursor)
+  push_scan_options(args, pattern~, count~, type_~)
   args
 }
 
 ///|
 fn parse_scan_reply(resp : Resp) -> (String, Array[String]) raise ValkeyError {
   match resp {
-    Array(items) if items.length() == 2 => {
-      let cursor = reply_text(items[0])
-      let keys = reply_text_array(items[1])
-      (cursor, keys)
-    }
+    Array(items) if items.length() == 2 =>
+      (reply_text(items[0]), reply_text_array(items[1]))
     _ => raise ValkeyError("expected [cursor, keys] reply from SCAN")
   }
 }
 
 ///|
-pub async fn scan(
+pub fn scan(
   conn : Client,
   cursor : String,
   pattern~ : String? = None,
@@ -362,7 +381,7 @@ pub async fn scan(
 }
 
 ///|
-pub async fn scan_all(
+pub fn scan_all(
   conn : Client,
   pattern~ : String? = None,
   count~ : Int64? = None,
@@ -386,66 +405,34 @@ pub async fn scan_all(
 }
 
 ///|
-pub async fn hscan(
+pub fn hscan(
   conn : Client,
   key : String,
   cursor : String,
   pattern~ : String? = None,
   count~ : Int64? = None,
 ) -> (String, Map[String, String]) raise ValkeyError {
-  let args : Array[Arg] = [text("HSCAN"), text(key), text(cursor)]
-  match pattern {
-    Some(pattern) => {
-      args.push(text("MATCH"))
-      args.push(text(pattern))
-    }
-    None => ()
+  let args = args_hscan(key, cursor)
+  push_scan_options(args, pattern~, count~)
+  let (next, flat) = parse_scan_reply(conn.cmd(args))
+  let out : Map[String, String] = Map([])
+  let mut i = 0
+  while i + 1 < flat.length() {
+    out.set(flat[i], flat[i + 1])
+    i += 2
   }
-  match count {
-    Some(n) => {
-      args.push(text("COUNT"))
-      args.push(int(n))
-    }
-    None => ()
-  }
-  match conn.cmd(args) {
-    Array(items) if items.length() == 2 => {
-      let next = reply_text(items[0])
-      let flat = reply_text_array(items[1])
-      let out : Map[String, String] = Map([])
-      let mut i = 0
-      while i + 1 < flat.length() {
-        out.set(flat[i], flat[i + 1])
-        i += 2
-      }
-      (next, out)
-    }
-    _ => raise ValkeyError("expected [cursor, fields] reply from HSCAN")
-  }
+  (next, out)
 }
 
 ///|
-pub async fn sscan(
+pub fn sscan(
   conn : Client,
   key : String,
   cursor : String,
   pattern~ : String? = None,
   count~ : Int64? = None,
 ) -> (String, Array[String]) raise ValkeyError {
-  let args : Array[Arg] = [text("SSCAN"), text(key), text(cursor)]
-  match pattern {
-    Some(pattern) => {
-      args.push(text("MATCH"))
-      args.push(text(pattern))
-    }
-    None => ()
-  }
-  match count {
-    Some(n) => {
-      args.push(text("COUNT"))
-      args.push(int(n))
-    }
-    None => ()
-  }
+  let args = args_sscan(key, cursor)
+  push_scan_options(args, pattern~, count~)
   parse_scan_reply(conn.cmd(args))
 }

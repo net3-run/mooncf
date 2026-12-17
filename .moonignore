@@ -30,6 +30,8 @@ dist.js
 init.sh
 tool/
 lib/
+tmpl/
+new.js
 workerd.capnp
 README.mdt
 package.json

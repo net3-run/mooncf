@@ -21,13 +21,9 @@ const suspending = (fn) => new WebAssembly.Suspending(fn),
 
 let exports_cache, meta_cache;
 
-const initExports = (env) => {
+const initExports = () => {
   const imports = {
       env: {
-        fetch: suspending(async (path) => {
-          const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
-          return await response.text();
-        }),
         socket_connect: suspending(socketConnect),
         socket_write: suspending(socketWrite),
         socket_read: suspending(socketRead),
@@ -45,22 +41,12 @@ const initExports = (env) => {
     instance = new WebAssembly.Instance(WASM_MODULE, imports),
     wasm_exports = instance.exports;
   return {
-    hello: wasm_exports.hello,
-    analyze: wasm_exports.analyze,
-    fetchSummary: promising(wasm_exports.fetch_summary),
-    tcpExchange: promising(wasm_exports.tcp_exchange),
-    valkeyPing: promising(wasm_exports.valkey_ping),
-    valkeyKvDemo: promising(wasm_exports.valkey_kv_demo),
-    valkeyCollectionsDemo: promising(wasm_exports.valkey_collections_demo),
-    valkeyPipelineDemo: promising(wasm_exports.valkey_pipeline_demo),
-    pgDemo: promising(wasm_exports.pg_demo),
     pgVersion: promising(wasm_exports.pg_version),
     valkeyVersion: promising(wasm_exports.valkey_version),
-    cacheDemo: promising(wasm_exports.cache_demo),
   };
 };
 
-export const loadExports = (env) => (exports_cache ??= initExports(env)),
+export const loadExports = () => (exports_cache ??= initExports()),
   wasmMeta = () =>
     (meta_cache ??= {
       import_li: WebAssembly.Module.imports(WASM_MODULE),

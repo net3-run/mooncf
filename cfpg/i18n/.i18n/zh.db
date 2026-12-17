@@ -1,0 +1,140 @@
+$JrD75HtPTuP51vAr5AjMFw
+XN-Tzl1HYteE8VbGd0DX8g # cfpg
+pDrZUBgLaWLW920PxiQn8Q `3tieto/cfpg` 是面向 Cloudflare Workers（`workerd` + MoonBit `wasm-gc`）的 PostgreSQL Wire Protocol v3 客户端库。它直接在 `3tieto/cfcore/socket` 与 `3tieto/cfcore/crypto` 之上实现二进制报文编解码、认证握手、Extended Query 参数化查询和事务控制。
+pLeUCjRYkVyF-KUumJC6tg # 工作原理
+CklJlhYw_h9UuSEAjVg2kA 因为宿主 `socket` 与 WebCrypto 已通过 V8 JSPI 封装，所以 `cfpg` 的 `connect`、`query`、`exec` 等接口全部保持同步签名，既不引入额外 `async` 闭包分配，也不强制依赖上层协程运行时。
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+BHaYeCH3J7ZogoEyKoK9aw A["用户代码（@cfpg.connect）"] --> B["StartTls? 发送 SSLRequest 并升级 TLS"]
+JluKVfTQ6XsSdVIaDRVo1w B --> C["StartupMessage + SCRAM-SHA-256 / MD5 / Cleartext"]
+GZDb-3B_X0_NYvUY9nbHxg C --> D["errdefer client.close()（失败自动释放连接）"]
+54b4EuefAZ65r7TqlCJV6A D --> E["query / exec（Extended Query P/B/D/E/S）"]
+gszL6Pq6AIytG1L9klBchA E --> F["FrameDecoder（bitstring 模式零拷贝拆帧）"]
+j9puHgaNvpb1sY_XsgqlVw ```
+XyW6z5wL4jdQK3hyNHQpUg 如果连接初始化阶段出现网络错误、TLS 拒绝或认证失败，`connect_with` 会通过 `errdefer` 自动关闭底层传输句柄，避免泄漏套接字。
+i26_0iWNZxHid9OgXao_jQ # 安装与导入
+l32Px1xwE96g12U5kObXDQ 安装 `3tieto/cfpg`：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+-dcJXctPmkh0eFE4rFMawQ moon add 3tieto/cfpg
+j9puHgaNvpb1sY_XsgqlVw ```
+1AYB6uMU7HTpapRb3-_H6Q 在 `moon.pkg` 中导入 `cfpg` 与 `cfcore/socket`：
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+Q8XoAgSyCY3F3mjgQFgI4w "3tieto/cfpg" @cfpg,
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+j9puHgaNvpb1sY_XsgqlVw ```
+gF6GhzB4hJxpc6axMaEsCA # 快速示例
+VgIkufWoe8T0ZZ8uHDi3KQ 连接数据库并执行带类型参数和事务的查询：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+f9wnaJqNBD_nYjR7Yb8-6Q let client = @cfpg.connect(
+reDk82YDD6jjs4Wsh2rn_A port=5432,
+SIAvr5tIMf3MBZJVzS_Cag database="demo",
+J3gvSN_nrdEh1bwbsGxW1w user=Some("demo"),
+jt-TAq1ezN7KQzb8uCju_w password=Some("secret"),
+OEZ061nnOTcrYhDyYzLdgQ tls=@socket.TlsMode::StartTls,
+tMHj6BZH8u8hA86IgL62kg connect_timeout_ms=5000,
+mOSX0xkGUd0CH2OtouFK6w timeout_ms=5000,
+M6TK7s25YeY41e7h5HMYvw ) catch {
+qXMoYGlglut729AR-5AjFQ @cfpg.PgServerError(err) => return "PG_SERVER_ERROR: \{err.message} (\{err.code})"
+C3bcaFftoPncbsfqohudEw @cfpg.PgAuthError(msg) => return "PG_AUTH_ERROR: \{msg}"
+YPTPwTZU6Ktj0u7zZFteUg @cfpg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: \{msg}"
+oo2s-IssnX2rxIiqB70qEg @cfpg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: \{msg}"
+Qt-SV_vvIZVKWngf0vjmrw defer client.close()
+uftFfYYLhiAosDr3aJfMxg client.begin()
+8RlqDhlgipYl26vr_CsFgQ let result = client.query(
+zMGC1V_Vi0sIJH4CoG4R1A "SELECT $1::text AS name, $2::int AS n, $3::text AS missing",
+OH52dbejcLY6tNdOFuJWNw params=[@cfpg.text("你好"), @cfpg.int(42L), @cfpg.null()],
+PccKJeTUZqqSyjJCu_8riQ client.commit()
+j9puHgaNvpb1sY_XsgqlVw ```
+OCkovEPN3L4cbWAj5931wQ 关闭连接时，`client.close()` 会先向服务端发送完整的 5 字节 Wire v3 Terminate 帧，再关闭底层套接字。
+ZPk_hv8VcicjefRVrlsLLg # 核心能力说明
+-UHhIF6CxYwNrFt59sd9Sw 连接与注入：`connect` 适用于生产连接；`connect_with` 允许传入自定义 `&@socket.Transport`；`PgClient::from_transport` 便于对已握手通道执行查询与解码测试。
+oaJl8Vh4Ws_WUQa2RZy73Q 认证协议：支持无密码信任、Cleartext、MD5（纯 MoonBit 实现）以及 SCRAM-SHA-256（基于宿主 WebCrypto 与 `crypto_normalize`）。
+zGXmJWC7vLI1ev1AWZohLg 查询与事务：带参数查询自动走 Extended Query（Parse / Bind / Describe / Execute / Sync），无参数走 Simple Query，防止 SQL 注入；提供 `begin`、`commit`、`rollback` 及 `in_transaction()` 状态读取。
+UEE01V-9dHs0vju2c58EoA 类型映射与错误：`PgParam` 支持 `null`、`text`、`int`、`float`、`boolean`、`bytes`；结果通过 `PgValue::as_text/as_int/as_float/as_bool/as_bytes` 转换，并支持 `set_type_decoder` 注册自定义 OID 解码器；`PgServerError(PgError)` 解析 SQLSTATE、detail、hint、constraint、table 与 column。
+oBd4rLHAGkaelE9BBo-zJw # 宿主胶水与代码生成
+FF-z887tJyeNzM23dd8nXg 运行时需确保宿主提供 `3tieto/cfcore` 所需的 `env.socket_*` 与 `env.crypto_*` 导入（参考 `src/worker/socket.js`、`src/worker/crypto.js` 与 `src/worker/wasm.js`）。
+xvzKaTzI40MW62mWKte6Sw 常用 PostgreSQL 类型 OID 与错误字段标签定义在 `tool/pg_types.json`，由脚本生成到 `cfpg/type_generated.mbt`：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+Ra4apQxYHt6FI7XHwKziMg bun tool/gen_pg_types.mjs
+9HI35o-7Eon2E9EQkwXj2Q bun tool/gen_pg_types.mjs --check
+j9puHgaNvpb1sY_XsgqlVw ```
+-HuqRz9hpjSPBXRYoDRO-Q # 测试
+enUK_VcryTcufl3azhggvw 在仓库根目录执行静态检查与单元测试：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+TkgteKSZ5RTtiJO_GSfD5g moon test --target wasm-gc -p 3tieto/cfpg
+j9puHgaNvpb1sY_XsgqlVw ```
+VBAlY-CHxsOslQf_gcQ_QQ 单元测试包含报文编码、`FrameDecoder` 逐字节分片、`MockPgTransport` 查询/错误捕获，以及二进制 `int8` / `float8` 与 `Terminate` 帧回归验证。
+3YmFUAQ9sUfcJxYlUl0pvg # 许可证
+86rel5q6xp7J9auDcO2IBA MIT，见仓库根目录 `LICENSE`。
+@README.md/en/JrD75HtPTuP51vAr5AjMFw
+XN-Tzl1HYteE8VbGd0DX8g # cfpg
+pDrZUBgLaWLW920PxiQn8Q `3tieto/cfpg` is a PostgreSQL Wire Protocol v3 client library targeting Cloudflare Workers (`workerd` + MoonBit `wasm-gc`). It implements binary message codec, authentication handshake, Extended Query parameterized queries, and transaction control directly on top of `3tieto/cfcore/socket` and `3tieto/cfcore/crypto`.
+pLeUCjRYkVyF-KUumJC6tg # How It Works
+CklJlhYw_h9UuSEAjVg2kA Since the host `socket` and WebCrypto are already encapsulated via V8 JSPI, all `cfpg` interfaces such as `connect`, `query`, and `exec` retain synchronous signatures—introducing no extra `async` closure allocation and not mandating an upper-layer coroutine runtime.
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+BHaYeCH3J7ZogoEyKoK9aw A["User code (@cfpg.connect)"] --> B["StartTls? Send SSLRequest and upgrade to TLS"]
+JluKVfTQ6XsSdVIaDRVo1w B --> C["StartupMessage + SCRAM-SHA-256 / MD5 / Cleartext"]
+GZDb-3B_X0_NYvUY9nbHxg C --> D["errdefer client.close() (auto-release connection on failure)"]
+54b4EuefAZ65r7TqlCJV6A D --> E["query / exec (Extended Query P/B/D/E/S)"]
+gszL6Pq6AIytG1L9klBchA E --> F["FrameDecoder (bitstring zero-copy frame splitting)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+XyW6z5wL4jdQK3hyNHQpUg If a network error, TLS rejection, or authentication failure occurs during connection initialization, `connect_with` uses `errdefer` to automatically close the underlying transport handle, preventing socket leaks.
+i26_0iWNZxHid9OgXao_jQ # Installation and Import
+l32Px1xwE96g12U5kObXDQ Install `3tieto/cfpg`:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+-dcJXctPmkh0eFE4rFMawQ moon add 3tieto/cfpg
+j9puHgaNvpb1sY_XsgqlVw ```
+1AYB6uMU7HTpapRb3-_H6Q Import `cfpg` and `cfcore/socket` in `moon.pkg`:
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+Q8XoAgSyCY3F3mjgQFgI4w "3tieto/cfpg" @cfpg,
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+j9puHgaNvpb1sY_XsgqlVw ```
+gF6GhzB4hJxpc6axMaEsCA # Quick Example
+VgIkufWoe8T0ZZ8uHDi3KQ Connect to a database and execute a query with typed parameters and a transaction:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+f9wnaJqNBD_nYjR7Yb8-6Q let client = @cfpg.connect(
+reDk82YDD6jjs4Wsh2rn_A port=5432,
+SIAvr5tIMf3MBZJVzS_Cag database="demo",
+J3gvSN_nrdEh1bwbsGxW1w user=Some("demo"),
+jt-TAq1ezN7KQzb8uCju_w password=Some("secret"),
+OEZ061nnOTcrYhDyYzLdgQ tls=@socket.TlsMode::StartTls,
+tMHj6BZH8u8hA86IgL62kg connect_timeout_ms=5000,
+mOSX0xkGUd0CH2OtouFK6w timeout_ms=5000,
+M6TK7s25YeY41e7h5HMYvw ) catch {
+qXMoYGlglut729AR-5AjFQ @cfpg.PgServerError(err) => return "PG_SERVER_ERROR: \{err.message} (\{err.code})"
+C3bcaFftoPncbsfqohudEw @cfpg.PgAuthError(msg) => return "PG_AUTH_ERROR: \{msg}"
+YPTPwTZU6Ktj0u7zZFteUg @cfpg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: \{msg}"
+oo2s-IssnX2rxIiqB70qEg @cfpg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: \{msg}"
+Qt-SV_vvIZVKWngf0vjmrw defer client.close()
+uftFfYYLhiAosDr3aJfMxg client.begin()
+8RlqDhlgipYl26vr_CsFgQ let result = client.query(
+zMGC1V_Vi0sIJH4CoG4R1A "SELECT $1::text AS name, $2::int AS n, $3::text AS missing",
+OH52dbejcLY6tNdOFuJWNw params=[@cfpg.text("Hello"), @cfpg.int(42L), @cfpg.null()],
+PccKJeTUZqqSyjJCu_8riQ client.commit()
+j9puHgaNvpb1sY_XsgqlVw ```
+OCkovEPN3L4cbWAj5931wQ On connection close, `client.close()` first sends the full 5-byte Wire v3 Terminate frame to the server, then closes the underlying socket.
+ZPk_hv8VcicjefRVrlsLLg # Core Capabilities
+-UHhIF6CxYwNrFt59sd9Sw Connection and injection: `connect` is for production connections; `connect_with` accepts a custom `&@socket.Transport`; `PgClient::from_transport` facilitates running queries and codec tests on an already-handshaken channel.
+oaJl8Vh4Ws_WUQa2RZy73Q Authentication protocol: supports trust (no password), Cleartext, MD5 (pure MoonBit implementation), and SCRAM-SHA-256 (based on host WebCrypto and `crypto_normalize`).
+zGXmJWC7vLI1ev1AWZohLg Query and transaction: parameterized queries automatically use Extended Query (Parse / Bind / Describe / Execute / Sync); parameterless queries use Simple Query, preventing SQL injection; provides `begin`, `commit`, `rollback`, and `in_transaction()` state reads.
+UEE01V-9dHs0vju2c58EoA Type mapping and errors: `PgParam` supports `null`, `text`, `int`, `float`, `boolean`, `bytes`; results are converted via `PgValue::as_text/as_int/as_float/as_bool/as_bytes`, with `set_type_decoder` to register custom OID decoders; `PgServerError(PgError)` parses SQLSTATE, detail, hint, constraint, table, and column.
+oBd4rLHAGkaelE9BBo-zJw # Host Glue and Code Generation
+FF-z887tJyeNzM23dd8nXg The runtime must ensure the host provides the `env.socket_*` and `env.crypto_*` imports required by `3tieto/cfcore` (see `src/worker/socket.js`, `src/worker/crypto.js`, and `src/worker/wasm.js`).
+xvzKaTzI40MW62mWKte6Sw Common PostgreSQL type OIDs and error field labels are defined in `tool/pg_types.json` and generated into `cfpg/type_generated.mbt` by a script:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+Ra4apQxYHt6FI7XHwKziMg bun tool/gen_pg_types.mjs
+9HI35o-7Eon2E9EQkwXj2Q bun tool/gen_pg_types.mjs --check
+j9puHgaNvpb1sY_XsgqlVw ```
+-HuqRz9hpjSPBXRYoDRO-Q # Testing
+enUK_VcryTcufl3azhggvw Run static checks and unit tests at the repository root:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+TkgteKSZ5RTtiJO_GSfD5g moon test --target wasm-gc -p 3tieto/cfpg
+j9puHgaNvpb1sY_XsgqlVw ```
+VBAlY-CHxsOslQf_gcQ_QQ Unit tests cover message encoding, `FrameDecoder` byte-level fragment handling, `MockPgTransport` query/error capture, and binary `int8` / `float8` and `Terminate` frame regression checks.
+3YmFUAQ9sUfcJxYlUl0pvg # License
+86rel5q6xp7J9auDcO2IBA MIT, see `LICENSE` at the repository root.

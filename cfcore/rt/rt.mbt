@@ -27,17 +27,14 @@ priv struct Coroutine {
 ///|
 priv struct Scheduler {
   mut current : Coroutine?
-  queue : Array[Coroutine]
-  mut next_id : Int
+  queue : @deque.Deque[Coroutine]
 }
 
 ///|
-let scheduler : Scheduler = { current: None, queue: [], next_id: 0 }
+let scheduler : Scheduler = { current: None, queue: @deque.Deque([]), }
 
 ///|
-async fn[T] async_suspend(
-  cb : ((T) -> Unit) -> Unit,
-) -> T noraise + nocancel = "%async.suspend"
+async fn[T] async_suspend(cb : ((T) -> Unit) -> Unit) -> T noraise + nocancel = "%async.suspend"
 
 ///|
 fn run_raw(f : async () -> Unit noraise + nocancel) = "%async.run"
@@ -63,49 +60,38 @@ pub struct Task[X] {
 
 ///|
 fn Coroutine::wake(self : Coroutine) -> Unit {
-  match self.state {
-    Suspended(_) => scheduler.queue.push(self)
-    _ => ()
+  if self.state is Suspended(_) {
+    scheduler.queue.push_back(self)
   }
 }
 
 ///|
 pub async fn pause() -> Unit noraise {
-  let result : SuspendResult = async_suspend() <| cont => {
+  let _ : SuspendResult = async_suspend() <| cont => {
     match scheduler.current {
       Some(coro) => {
         coro.state = Suspended(cont)
-        scheduler.queue.push(coro)
+        scheduler.queue.push_back(coro)
       }
       None => cont(Cancelled)
     }
-  }
-  match result {
-    Continue => ()
-    Cancelled => ()
   }
 }
 
 ///|
 pub fn spawn(f : async () -> Unit) -> Task[Unit] {
-  spawn_task(() => {
-    f()
-  })
+  spawn_task(() => f())
 }
 
 ///|
-pub fn[X] spawn_task(f : async () -> X raise) -> Task[X] {
-  scheduler.next_id += 1
+pub fn[X] spawn_task(f : async () -> X) -> Task[X] {
   let state : TaskState[X] = {
     ready: false,
     value: None,
     error: None,
     waiters: [],
   }
-  let coro : Coroutine = {
-    state: Running,
-    waiters: [],
-  }
+  let coro : Coroutine = { state: Running, waiters: [], }
   fn finalize() {
     state.ready = true
     let waiters = state.waiters.copy()
@@ -124,8 +110,7 @@ pub fn[X] spawn_task(f : async () -> X raise) -> Task[X] {
     run_raw(() => {
       let wrapped : async () -> Unit = () => {
         try {
-          let value = f()
-          state.value = Some(value)
+          state.value = Some(f())
         } catch {
           err => state.error = Some(err)
         }
@@ -138,7 +123,7 @@ pub fn[X] spawn_task(f : async () -> X raise) -> Task[X] {
     })
   }
   coro.state = Suspended(run)
-  scheduler.queue.push(coro)
+  scheduler.queue.push_back(coro)
   { state, }
 }
 
@@ -148,7 +133,7 @@ pub fn[X] Task::is_ready(self : Task[X]) -> Bool {
 }
 
 ///|
-pub async fn[X] Task::wait(self : Task[X]) -> X raise {
+pub async fn[X] Task::wait(self : Task[X]) -> X {
   if !self.state.ready {
     match scheduler.current {
       Some(current) => {
@@ -156,7 +141,6 @@ pub async fn[X] Task::wait(self : Task[X]) -> X raise {
         let _ : SuspendResult = async_suspend() <| cont => {
           current.state = Suspended(cont)
         }
-        ()
       }
       None => ()
     }
@@ -173,10 +157,7 @@ pub async fn[X] Task::wait(self : Task[X]) -> X raise {
 
 ///|
 pub fn schedule_once() -> Bool {
-  if scheduler.queue.is_empty() {
-    return false
-  }
-  let coro = scheduler.queue.remove(0)
+  guard scheduler.queue.pop_front() is Some(coro) else { return false }
   match coro.state {
     Suspended(cont) => {
       let previous = scheduler.current
@@ -186,12 +167,9 @@ pub fn schedule_once() -> Bool {
       scheduler.current = previous
       true
     }
-    Done => {
-      scheduler.queue.push(coro)
-      true
-    }
+    Done => true
     Running => {
-      scheduler.queue.push(coro)
+      scheduler.queue.push_back(coro)
       true
     }
   }
@@ -200,7 +178,7 @@ pub fn schedule_once() -> Bool {
 ///|
 pub fn run_scheduler() -> Unit {
   while schedule_once() {
-    ()
+
   }
 }
 
@@ -223,7 +201,7 @@ pub fn[X] run(f : async () -> X) -> X raise {
 
 ///|
 pub fn[X] run_noraise(f : async () -> X) -> X {
-  try run(f) catch {
-    err => abort("uncaught error from @rt.run: " + err.to_string())
+  run(f) catch {
+    err => abort("uncaught error from @rt.run: \{err}")
   }
 }

@@ -1,0 +1,140 @@
+$o7mWNyNNirJXZDcwHQwinQ
+d-uCRvfbqFtaIsvDl23pIQ # cfvk
+hj8venzu_4XAi3p59Cw_YA `3tieto/cfvk` 是面向 Cloudflare Workers（`workerd` + MoonBit `wasm-gc`）的 Valkey / Redis 客户端库，基于 RESP3 协议实现，直接运行在 `3tieto/cfcore/socket` 之上。
+pLeUCjRYkVyF-KUumJC6tg # 工作原理
+k0jzaWnD_LLpqVx8FCbKvQ 与传统异步包装不同，`cfvk` 的全部命令和 Pipeline 函数都采用同步签名，直接在 V8 JSPI 边界挂起与恢复。底层解码器直接扫描 `BytesView` 寻找 CRLF 分隔符并借助 `@deque.Deque` 缓存多条连续回复，减少中间字符串与字节数组分配。
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+v75rttLlOzbiBsmTe2WJqg A["@cfvk.connect（发送 HELLO 3）"] --> B["可选 AUTH / SETNAME / SELECT db"]
+XT-6rHWZA16L1z7ZLvUDaw B --> C["errdefer client.close()（握手失败关闭）"]
+7xBLpAOfNnPIJbDQXMRG3Q C --> D["单条命令 / pipeline / transaction 批量写入"]
+Gca3U9TcO9kFQrHXmUtKLg D --> E["Decoder（BytesView 零拷贝 + 增量分片）"]
+6BKMWG3QtyEUiPpA81gfgg E --> F["Push 旁路收集，正常回复按序返回"]
+j9puHgaNvpb1sY_XsgqlVw ```
+_ybkM8uVB-5jTK3XmZ8ukw 命令参数和结果载荷均以 `Bytes` 原样传输与存储，避免二进制数据在 UTF-8 解码过程中被损坏。
+i26_0iWNZxHid9OgXao_jQ # 安装与导入
+igpPtDIzQWKsrfzhXG7XqA 安装 `3tieto/cfvk`：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+tQknVmpfcM6HkBV5AIvp0w moon add 3tieto/cfvk
+j9puHgaNvpb1sY_XsgqlVw ```
+xm-k-fRmFClovQxr7jBVJg 在 `moon.pkg` 中导入 `cfvk` 与 `cfcore/socket`：
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+8bQw0XdBGKDgf6GnDFK2JQ "3tieto/cfvk" @cfvk,
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+j9puHgaNvpb1sY_XsgqlVw ```
+gF6GhzB4hJxpc6axMaEsCA # 快速示例
+cmNBDI3yii3iM-FCrZJOHg 连接 Valkey 并执行键值写入、Pipeline 批量请求与事务：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+gUEdCh8gCNyB7WLTLpnSgQ let conn = @cfvk.connect(
+YnVVhfzK23HhfvPWwjtgRA port=6379,
+jt-TAq1ezN7KQzb8uCju_w password=Some("secret"),
+KP0OOb4mb5vwcmg1GoiC5Q tls=@socket.TlsMode::Off,
+II8Nuw3INPNtT9JmwIIWWA timeout_ms=3000,
+M6TK7s25YeY41e7h5HMYvw ) catch {
+CBqTjidzuKElNoCDusawiw @cfvk.ValkeyError(msg) => return "VALKEY_ERROR: \{msg}"
+cx1DM_2dNUo9B6S2_AZrWA defer conn.close()
+psLfH7fTSb8DdnI_C29MTw let _ = @cfvk.set(conn, "user:1", "hello", ex=Some(60L))
+lATy4EdbiU87dE6NjLFCeQ let value = @cfvk.get(conn, "user:1")
+cfX19t2YMjI6q4pJpxWLjw let replies = @cfvk.pipeline(conn, [
+-xKEAcCR4PZbIzwdls6-6w @cfvk.args_incr("counter"),
+Om0tB8ZK_zwsP8UbHmjuXQ @cfvk.args_get("user:1"),
+qcprMTKEkdqUojWazQ3Vtg let tx = @cfvk.transaction(conn, [
+Rx1t2xZ7dVQ_hgfjHOOxEQ @cfvk.args_set("tx:a", "1"),
+yYLdpnZyVX2VHz_kQ9nUiA @cfvk.args_append("tx:a", "2"),
+_IdfsnvgtcN_i305bbaqwQ @cfvk.args_get("tx:a"),
+j9puHgaNvpb1sY_XsgqlVw ```
+90DakaMj-mz70NhumBo6eQ 若需要在测试中注入内存通道，可调用 `@cfvk.connect_with(transport, ...)` 传入任意实现了 `@socket.Transport` 的对象。
+fyOYze00-E5QzVU_x0CD2g # 支持命令与协议特性
+uI2IDP8e2PhBcesUPTxXpA 握手与连接：`HELLO 3` 自动协商 RESP3，可选 `username`、`password`、`client_name` 与 `database`，握手或 `SELECT` 失败会自动清理连接。
+D-4siNl-AmHza53Or4Y6Jw 增量 RESP3 解码器：覆盖 `+ - : $ _ # , ( ! = * % ~ > |` 全部 RESP3 类型，限制最大行长（64 KB）、单块长度（512 MB）与嵌套深度（128），允许任意拆包和粘包。
+uZUgPovx2m3iaEB6d9w3lA 常用命令集合：
+FJBLZsRAMVR7QL6UCzx8hw String / Key：`ping`、`echo`、`get`、`get_bytes`、`set`、`set_bytes`、`setnx`、`getset`、`del`、`del_one`、`exists`、`expire`、`pexpire`、`ttl`、`pttl`、`incr`、`incr_by`、`decr`、`decr_by`、`mget`、`mget_bytes`、`mset`、`strlen`、`append`。
+z1S1wHdClBfYya0sc27SwA Hash / List / Set / ZSet：`hget`、`hget_bytes`、`hset`、`hset_one`、`hgetall`、`hdel`、`hexists`、`hincrby`、`hlen`、`hkeys`、`hvals`、`lpush`、`rpush`、`lpop`、`rpop`、`lrange`、`llen`、`sadd`、`srem`、`smembers`、`sismember`、`scard`、`zadd`、`zrem`、`zrange`、`zrange_with_scores`、`zscore`、`zcard`、`zincrby`。
+eqLC3M0Gdji1RzconjJnlA 扫描与批量：`scan`、`scan_all`、`hscan`、`sscan`、`pipeline`、`pipeline_text`、`multi`、`discard`、`exec`、`transaction`。
+oBd4rLHAGkaelE9BBo-zJw # 宿主胶水与代码生成
+Ki97QIjXQbxEnADGVfoCGg 运行时需提供 `3tieto/cfcore/socket` 所需的 `env.socket_*` 导入（参考 `src/worker/socket.js` 与 `src/worker/wasm.js`）。`cfvk` 不依赖 WebCrypto。
+qgU6xvSCZcW4HdGyowaGeQ Pipeline 命令构造器 `args_*`（共 51 条命令）定义在 `tool/valkey_commands.json`，由脚本生成到 `cfvk/cmd_generated.mbt`：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+5fRwv7sSwURcebj2UyHtAw bun tool/gen_valkey.mjs
+jjP-Z3PKE2xO2Q_I762BFA bun tool/gen_valkey.mjs --check
+j9puHgaNvpb1sY_XsgqlVw ```
+-HuqRz9hpjSPBXRYoDRO-Q # 测试
+enUK_VcryTcufl3azhggvw 在仓库根目录执行静态检查与单元测试：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+10KFl2xewhJNuJufncdpAg moon test --target wasm-gc -p 3tieto/cfvk
+j9puHgaNvpb1sY_XsgqlVw ```
+hrGs00hNXlntXJQUEMfJpw 单元测试涵盖 RESP3 标量与集合逐字节分片解码、`Int64` 最小值（`-9223372036854775808`）编码，以及基于 `MockValkeyTransport` 的 `HELLO 3` 握手与清理验证。
+3YmFUAQ9sUfcJxYlUl0pvg # 许可证
+86rel5q6xp7J9auDcO2IBA MIT，见仓库根目录 `LICENSE`。
+@README.md/en/o7mWNyNNirJXZDcwHQwinQ
+d-uCRvfbqFtaIsvDl23pIQ # cfvk
+hj8venzu_4XAi3p59Cw_YA `3tieto/cfvk` is a Valkey / Redis client library for Cloudflare Workers (`workerd` + MoonBit `wasm-gc`), implemented over the RESP3 protocol and running directly on top of `3tieto/cfcore/socket`.
+pLeUCjRYkVyF-KUumJC6tg # How It Works
+k0jzaWnD_LLpqVx8FCbKvQ Unlike traditional async wrappers, all `cfvk` command and Pipeline functions use synchronous signatures that suspend and resume directly at the V8 JSPI boundary. The underlying decoder scans `BytesView` for CRLF delimiters and uses `@deque.Deque` to buffer multiple consecutive replies, reducing intermediate string and byte-array allocations.
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+v75rttLlOzbiBsmTe2WJqg A["@cfvk.connect (sends HELLO 3)"] --> B["Optional AUTH / SETNAME / SELECT db"]
+XT-6rHWZA16L1z7ZLvUDaw B --> C["errdefer client.close() (close on handshake failure)"]
+7xBLpAOfNnPIJbDQXMRG3Q C --> D["Single command / pipeline / transaction batch write"]
+Gca3U9TcO9kFQrHXmUtKLg D --> E["Decoder (BytesView zero-copy + incremental chunking)"]
+6BKMWG3QtyEUiPpA81gfgg E --> F["Push bypass collection, normal replies returned in order"]
+j9puHgaNvpb1sY_XsgqlVw ```
+_ybkM8uVB-5jTK3XmZ8ukw Command arguments and result payloads are transmitted and stored as raw `Bytes`, preventing binary data from being corrupted during UTF-8 decoding.
+i26_0iWNZxHid9OgXao_jQ # Installation & Import
+igpPtDIzQWKsrfzhXG7XqA Install `3tieto/cfvk`:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+tQknVmpfcM6HkBV5AIvp0w moon add 3tieto/cfvk
+j9puHgaNvpb1sY_XsgqlVw ```
+xm-k-fRmFClovQxr7jBVJg Import `cfvk` and `cfcore/socket` in `moon.pkg`:
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+8bQw0XdBGKDgf6GnDFK2JQ "3tieto/cfvk" @cfvk,
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+j9puHgaNvpb1sY_XsgqlVw ```
+gF6GhzB4hJxpc6axMaEsCA # Quick Example
+cmNBDI3yii3iM-FCrZJOHg Connect to Valkey and perform key-value writes, Pipeline batch requests, and transactions:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+gUEdCh8gCNyB7WLTLpnSgQ let conn = @cfvk.connect(
+YnVVhfzK23HhfvPWwjtgRA port=6379,
+jt-TAq1ezN7KQzb8uCju_w password=Some("secret"),
+KP0OOb4mb5vwcmg1GoiC5Q tls=@socket.TlsMode::Off,
+II8Nuw3INPNtT9JmwIIWWA timeout_ms=3000,
+M6TK7s25YeY41e7h5HMYvw ) catch {
+CBqTjidzuKElNoCDusawiw @cfvk.ValkeyError(msg) => return "VALKEY_ERROR: \{msg}"
+cx1DM_2dNUo9B6S2_AZrWA defer conn.close()
+psLfH7fTSb8DdnI_C29MTw let _ = @cfvk.set(conn, "user:1", "hello", ex=Some(60L))
+lATy4EdbiU87dE6NjLFCeQ let value = @cfvk.get(conn, "user:1")
+cfX19t2YMjI6q4pJpxWLjw let replies = @cfvk.pipeline(conn, [
+-xKEAcCR4PZbIzwdls6-6w @cfvk.args_incr("counter"),
+Om0tB8ZK_zwsP8UbHmjuXQ @cfvk.args_get("user:1"),
+qcprMTKEkdqUojWazQ3Vtg let tx = @cfvk.transaction(conn, [
+Rx1t2xZ7dVQ_hgfjHOOxEQ @cfvk.args_set("tx:a", "1"),
+yYLdpnZyVX2VHz_kQ9nUiA @cfvk.args_append("tx:a", "2"),
+_IdfsnvgtcN_i305bbaqwQ @cfvk.args_get("tx:a"),
+j9puHgaNvpb1sY_XsgqlVw ```
+90DakaMj-mz70NhumBo6eQ If you need to inject an in-memory channel for testing, call `@cfvk.connect_with(transport, ...)` with any object that implements `@socket.Transport`.
+fyOYze00-E5QzVU_x0CD2g # Supported Commands & Protocol Features
+uI2IDP8e2PhBcesUPTxXpA Handshake & connection: `HELLO 3` auto-negotiates RESP3, with optional `username`, `password`, `client_name`, and `database`. The connection is automatically cleaned up if the handshake or `SELECT` fails.
+D-4siNl-AmHza53Or4Y6Jw Incremental RESP3 decoder: covers all RESP3 types (`+ - : $ _ # , ( ! = * % ~ > |`), with limits on max line length (64 KB), single chunk size (512 MB), and nesting depth (128). Arbitrary fragmentation and coalescing are supported.
+uZUgPovx2m3iaEB6d9w3lA Common command sets:
+FJBLZsRAMVR7QL6UCzx8hw String / Key: `ping`, `echo`, `get`, `get_bytes`, `set`, `set_bytes`, `setnx`, `getset`, `del`, `del_one`, `exists`, `expire`, `pexpire`, `ttl`, `pttl`, `incr`, `incr_by`, `decr`, `decr_by`, `mget`, `mget_bytes`, `mset`, `strlen`, `append`.
+z1S1wHdClBfYya0sc27SwA Hash / List / Set / ZSet: `hget`, `hget_bytes`, `hset`, `hset_one`, `hgetall`, `hdel`, `hexists`, `hincrby`, `hlen`, `hkeys`, `hvals`, `lpush`, `rpush`, `lpop`, `rpop`, `lrange`, `llen`, `sadd`, `srem`, `smembers`, `sismember`, `scard`, `zadd`, `zrem`, `zrange`, `zrange_with_scores`, `zscore`, `zcard`, `zincrby`.
+eqLC3M0Gdji1RzconjJnlA Scan & batch: `scan`, `scan_all`, `hscan`, `sscan`, `pipeline`, `pipeline_text`, `multi`, `discard`, `exec`, `transaction`.
+oBd4rLHAGkaelE9BBo-zJw # Host Glue & Code Generation
+Ki97QIjXQbxEnADGVfoCGg The runtime must provide the `env.socket_*` imports required by `3tieto/cfcore/socket` (see `src/worker/socket.js` and `src/worker/wasm.js`). `cfvk` does not depend on WebCrypto.
+qgU6xvSCZcW4HdGyowaGeQ The Pipeline command constructors `args_*` (51 commands total) are defined in `tool/valkey_commands.json` and generated into `cfvk/cmd_generated.mbt` by a script:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+5fRwv7sSwURcebj2UyHtAw bun tool/gen_valkey.mjs
+jjP-Z3PKE2xO2Q_I762BFA bun tool/gen_valkey.mjs --check
+j9puHgaNvpb1sY_XsgqlVw ```
+-HuqRz9hpjSPBXRYoDRO-Q # Testing
+enUK_VcryTcufl3azhggvw Run static checks and unit tests from the repository root:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+10KFl2xewhJNuJufncdpAg moon test --target wasm-gc -p 3tieto/cfvk
+j9puHgaNvpb1sY_XsgqlVw ```
+hrGs00hNXlntXJQUEMfJpw Unit tests cover byte-by-byte chunked decoding of RESP3 scalars and collections, `Int64` minimum value (`-9223372036854775808`) encoding, and `HELLO 3` handshake and cleanup verification based on `MockValkeyTransport`.
+3YmFUAQ9sUfcJxYlUl0pvg # License
+86rel5q6xp7J9auDcO2IBA MIT; see `LICENSE` in the repository root.

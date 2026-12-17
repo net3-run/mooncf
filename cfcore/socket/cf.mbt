@@ -48,7 +48,7 @@ pub fn CfTransport::connect(
     host_socket_close(handle)
     raise SocketError(error)
   }
-  { handle, closed: false }
+  { handle, closed: false, }
 }
 
 ///|
@@ -57,7 +57,7 @@ pub fn CfTransport::handle(self : CfTransport) -> Handle {
 }
 
 ///|
-pub impl Transport for CfTransport with write(self, data) {
+pub impl Transport for CfTransport with fn write(self, data) {
   if self.closed {
     raise SocketError("socket closed")
   }
@@ -70,7 +70,7 @@ pub impl Transport for CfTransport with write(self, data) {
 }
 
 ///|
-pub impl Transport for CfTransport with read(self) {
+pub impl Transport for CfTransport with fn read(self) {
   if self.closed {
     return None
   }
@@ -87,7 +87,7 @@ pub impl Transport for CfTransport with read(self) {
 }
 
 ///|
-pub impl Transport for CfTransport with start_tls(self) {
+pub impl Transport for CfTransport with fn start_tls(self) {
   if self.closed {
     raise SocketError("socket closed")
   }
@@ -98,7 +98,7 @@ pub impl Transport for CfTransport with start_tls(self) {
 }
 
 ///|
-pub impl Transport for CfTransport with close(self) {
+pub impl Transport for CfTransport with fn close(self) {
   if !self.closed {
     host_socket_close(self.handle)
     self.closed = true
@@ -106,12 +106,12 @@ pub impl Transport for CfTransport with close(self) {
 }
 
 ///|
-pub impl Transport for CfTransport with is_closed(self) {
+pub impl Transport for CfTransport with fn is_closed(self) {
   self.closed
 }
 
 ///|
-pub impl Transport for CfTransport with set_timeout(self, timeout_ms) {
+pub impl Transport for CfTransport with fn set_timeout(self, timeout_ms) {
   host_socket_set_timeout(self.handle, timeout_ms)
 }
 
@@ -126,7 +126,10 @@ pub fn connect(
 }
 
 ///|
-pub fn CfTransport::write(self : CfTransport, data : BytesView) -> Int32 raise SocketError {
+pub fn CfTransport::write(
+  self : CfTransport,
+  data : BytesView,
+) -> Int32 raise SocketError {
   Transport::write(self, data)
 }
 

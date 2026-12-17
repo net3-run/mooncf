@@ -51,7 +51,13 @@ test "frame decoder split and coalesce" {
   let a = @cfpg.encode_frame(b'R', b"abc")
   let b = @cfpg.encode_frame(b'Z', b"I")
   let both = Bytes::from_array(
-    Array::makei(a.length() + b.length(), i => if i < a.length() { a[i] } else { b[i - a.length()] }),
+    Array::makei(a.length() + b.length(), i => {
+      if i < a.length() {
+        a[i]
+      } else {
+        b[i - a.length()]
+      }
+    }),
   )
   let decoder = @cfpg.FrameDecoder()
   let frames : Array[@cfpg.Frame] = []
@@ -79,4 +85,11 @@ test "frame decoder rejects invalid length" {
     @cfpg.PgProtocolError(_) => ()
     _ => fail("unexpected error type")
   }
+}
+
+///|
+test "terminate frame and null param encoding" {
+  assert_eq(@cfpg.close_complete(), b"X\x00\x00\x00\x04")
+  let bytes = @cfpg.encode_extended("SELECT $1", [@cfpg.null()])
+  assert_true(bytes.find(b"\xff\xff\xff\xff") is Some(_))
 }

@@ -7,7 +7,7 @@
 ```text
 mooncf/
 ├── moon.work                     # MoonBit 工作区：根模块 + cfcore + cfpg + cfvk
-├── moon.mod                      # 根模块 3tieto/mooncf（演示 Worker 与基线示例）
+├── moon.mod                      # 根模块 3tieto/mooncf（版本探测 Worker）
 ├── cfcore/                       # 公共底层模块 3tieto/cfcore
 │   ├── moon.mod
 │   ├── rt/                       # 最小异步运行时
@@ -25,16 +25,15 @@ mooncf/
 │   ├── resp.mbt / encode.mbt / decode.mbt / client.mbt
 │   ├── cmd.mbt / collections.mbt / pipeline.mbt
 │   └── cmd_generated.mbt         # tool/gen_valkey.mjs 生成
-├── src/                          # 根模块：Worker foreign_library、演示与基线示例
+├── src/                          # 根模块：Worker foreign_library 与版本探测
 │   ├── moon.pkg / app.mbt
-│   ├── text/ / fetch/ / tcp/
-│   ├── demo/                     # pg_demo / valkey_demo / cache_demo
-│   └── worker/                   # JS 宿主胶水（index/wasm/socket/crypto/bytes/tcp/upstream）
+│   ├── demo/                     # pg_demo / valkey_demo 版本探测
+│   └── worker/                   # JS 宿主胶水（index/wasm/socket/crypto/bytes）
 ├── conf/                         # 私有部署配置（gitignore，独立私有仓库 net3/mooncf.conf）
 ├── conf.example/                 # 配置示例（cf/ 与 dev/，export const 环境变量）
 ├── init.sh                       # 克隆/更新私有 conf 仓库
 ├── tool/                         # 代码生成脚本与 JSON 规格
-├── test/                         # workerd + 真实 Valkey / PostgreSQL / cache 集成测试
+├── test/                         # JS 字节桥单元测试
 ├── lib/                          # Bun 构建、workerd、Cloudflare API 工具
 ├── issue/{todo,done}/            # 细粒度待办
 ├── doc/architecture.md
@@ -68,7 +67,7 @@ mooncf/
 
 ### 4. 根模块 `3tieto/mooncf`
 
-- `src/` 为 `foreign_library` 根包，导出 Worker 演示函数；`src/demo` 组合 `cfpg` 与 `cfvk` 实现 `/pg`、`/valkey`、`/cache`。
+- `src/` 为 `foreign_library` 根包，仅导出 `pg_version` 与 `valkey_version`；`src/demo` 组合 `cfpg` 与 `cfvk` 实现首页的数据库版本探测。
 - `src/worker` 是 JS 薄胶水：`socket.js`（`connect()`/`startTls()`/读写/超时）、`crypto.js`（WebCrypto）、`bytes.js`（二进制桥）、`wasm.js`（JSPI 包装并导入 `cfcore` 的 `env.socket_*` 与 `env.crypto_*`）。
 
 ## 三、依赖与数据流
@@ -77,11 +76,10 @@ mooncf/
 mooncf Worker
   ├── src/worker/{index,wasm,socket,crypto,bytes}.js
   └── mooncf.wasm
-        ├── src/demo/{pg_demo,valkey_demo,cache_demo}.mbt
+        ├── src/demo/{pg_demo,valkey_demo}.mbt
         │     ├── cfpg (@cfpg) ──┐
-        │     ├── cfvk (@cfvk) ──┼──> cfcore/{socket,rt,codec,crypto}
-        │     └── cache_demo ────┘          └── env.socket_* / env.crypto_* [JSPI Suspending]
-        └── src/{text,fetch,tcp}/
+        │     └── cfvk (@cfvk) ──┴──> cfcore/{socket,rt,crypto}
+        │                                 └── env.socket_* / env.crypto_* [JSPI Suspending]
 ```
 
 ## 四、生成代码
@@ -101,7 +99,7 @@ mooncf Worker
 - `3tieto/cfcore@0.1.0`：公共底层包（`rt`/`socket`/`codec`/`crypto`）。
 - `3tieto/cfpg@0.1.0`：PostgreSQL 客户端。
 - `3tieto/cfvk@0.1.0`：Valkey RESP3 客户端。
-- `3tieto/mooncf`：演示 Worker 与完整示例；`./dist.js` 发布到 Cloudflare 并线上校验。
+- `3tieto/mooncf`：版本探测 Worker；`./dist.js` 发布到 Cloudflare 并线上校验。
 - 宿主胶水（`src/worker/*.js`）随仓库提供，使用库时需按 `cfcore/README.md` 的导入表配置。
 
 ## 六、迭代规则

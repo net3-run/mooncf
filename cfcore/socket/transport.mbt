@@ -11,6 +11,7 @@ pub fn SocketError::message(self : SocketError) -> String {
 }
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum TlsMode {
   Off
   On
@@ -27,12 +28,21 @@ pub fn TlsMode::to_int(self : TlsMode) -> Int32 {
 }
 
 ///|
+pub fn TlsMode::from_int(value : Int32) -> TlsMode {
+  match value {
+    1 => On
+    2 => StartTls
+    _ => Off
+  }
+}
+
+///|
 /// Protocol-neutral byte stream. Implementations may suspend under JSPI.
 pub(open) trait Transport {
-  write(Self, BytesView) -> Int32 raise SocketError
-  read(Self) -> Bytes? raise SocketError
-  start_tls(Self) -> Unit raise SocketError
-  close(Self) -> Unit
-  is_closed(Self) -> Bool
-  set_timeout(Self, Int32) -> Unit
+  fn write(Self, BytesView) -> Int32 raise SocketError
+  fn read(Self) -> Bytes? raise SocketError
+  fn start_tls(Self) -> Unit raise SocketError
+  fn close(Self) -> Unit
+  fn is_closed(Self) -> Bool
+  fn set_timeout(Self, Int32) -> Unit
 }

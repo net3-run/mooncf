@@ -1,0 +1,5 @@
+i18n/
+README.mdt
+_build/
+*.log
+.DS_Store

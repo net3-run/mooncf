@@ -20,19 +20,23 @@ const { input, output, check } = parseGenArgs(
   ],
   seen = new Set();
 
-for (const entry of [...data.oid].sort((a, b) => a.name.localeCompare(b.name))) {
+const oid_li = [...data.oid].sort((a, b) => a.name.localeCompare(b.name));
+oid_li.forEach((entry, idx) => {
   if (seen.has(entry.name)) throw new Error("duplicate oid name: " + entry.name);
   seen.add(entry.name);
   if (!Number.isInteger(entry.value)) throw new Error("invalid oid value for " + entry.name);
+  if (idx > 0) out_li.push("///|");
   out_li.push("pub const OID_" + entry.name + " : Int32 = " + entry.value, "");
-}
+});
 
 out_li.push("///|", "/// PostgreSQL ErrorResponse field tag bytes.");
-for (const entry of [...data.error_field].sort((a, b) => a.name.localeCompare(b.name))) {
+const err_li = [...data.error_field].sort((a, b) => a.name.localeCompare(b.name));
+err_li.forEach((entry, idx) => {
   if ([...entry.value].length !== 1) throw new Error("error_field must be one char: " + entry.name);
   const code = entry.value.charCodeAt(0);
+  if (idx > 0) out_li.push("///|");
   out_li.push("pub const ERR_FIELD_" + entry.name + " : Byte = " + code, "");
-}
+});
 
 writeOrCheck(
   output,

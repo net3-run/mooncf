@@ -6,8 +6,14 @@ test "encode get command" {
 
 ///|
 test "encode utf8 argument uses byte length" {
-  let out = @cfvk.encode_command([@cfvk.text("SET"), @cfvk.text("名"), @cfvk.text("值")])
-  assert_eq(out, b"*3\r\n$3\r\nSET\r\n$3\r\n\xe5\x90\x8d\r\n$3\r\n\xe5\x80\xbc\r\n")
+  let out = @cfvk.encode_command([
+    @cfvk.text("SET"),
+    @cfvk.text("名"),
+    @cfvk.text("值"),
+  ])
+  assert_eq(
+    out, b"*3\r\n$3\r\nSET\r\n$3\r\n\xe5\x90\x8d\r\n$3\r\n\xe5\x80\xbc\r\n",
+  )
 }
 
 ///|
@@ -33,4 +39,16 @@ test "encode pipeline concatenates commands" {
     [@cfvk.text("DEL"), @cfvk.text("a")],
   ])
   assert_eq(out, b"*1\r\n$4\r\nPING\r\n*2\r\n$3\r\nDEL\r\n$1\r\na\r\n")
+}
+
+///|
+test "encode int64 min value without overflow" {
+  let out = @cfvk.encode_command([
+    @cfvk.int(-9223372036854775808L),
+    @cfvk.boolean(false),
+    @cfvk.float(1.5),
+  ])
+  assert_eq(
+    out, b"*3\r\n$20\r\n-9223372036854775808\r\n$1\r\n0\r\n$3\r\n1.5\r\n",
+  )
 }

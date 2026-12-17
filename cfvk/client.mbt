@@ -12,9 +12,9 @@ pub fn ValkeyError::message(self : ValkeyError) -> String {
 
 ///|
 pub struct Client {
-  priv transport : @socket.CfTransport
+  priv transport : &@socket.Transport
   priv decoder : Decoder
-  priv queue : Array[Resp]
+  priv queue : @deque.Deque[Resp]
   priv pushes : Array[Resp]
   priv mut closed : Bool
 }
@@ -33,60 +33,30 @@ pub fn Client::close(self : Client) -> Unit {
 }
 
 ///|
-fn error_message(resp : Resp) -> String? {
-  resp.error_message()
-}
-
-///|
-pub fn Client::send_encoded(self : Client, bytes : Bytes) -> Resp raise ValkeyError {
-  if self.closed || self.transport.is_closed() {
-    raise ValkeyError("Valkey connection closed")
+pub fn Client::send_encoded(
+  self : Client,
+  bytes : Bytes,
+) -> Resp raise ValkeyError {
+  let replies = self.send_pipeline_raw(bytes, 1)
+  guard replies is [resp] else {
+    raise ValkeyError("unexpected reply count from Valkey")
   }
-  let written = try {
-    self.transport.write(bytes)
-  } catch {
-    @socket.SocketError(msg) => raise ValkeyError(msg)
-  }
-  if written != bytes.length() {
-    raise ValkeyError("Valkey short write: " + written.to_string() + "/" + bytes.length().to_string())
-  }
-  while self.queue.is_empty() {
-    let chunk = try {
-      self.transport.read()
-    } catch {
-      @socket.SocketError(msg) => raise ValkeyError(msg)
-    }
-    match chunk {
-      Some(data) => {
-        let values = try {
-          self.decoder.feed(data)
-        } catch {
-          RespError(msg) => raise ValkeyError("RESP3 decode error: " + msg)
-        }
-        for value in values {
-          match value {
-            Push(_) => self.pushes.push(value)
-            _ => self.queue.push(value)
-          }
-        }
-      }
-      None => raise ValkeyError("Valkey connection closed by peer")
-    }
-  }
-  let resp = self.queue.remove(0)
-  match error_message(resp) {
+  match resp.error_message() {
     Some(msg) => raise ValkeyError(msg)
     None => resp
   }
 }
 
 ///|
-pub async fn Client::cmd(self : Client, args : Array[Arg]) -> Resp raise ValkeyError {
+pub fn Client::cmd(self : Client, args : Array[Arg]) -> Resp raise ValkeyError {
   self.send_encoded(encode_command(args))
 }
 
 ///|
-pub async fn Client::cmd_text(self : Client, args : Array[String]) -> Resp raise ValkeyError {
+pub fn Client::cmd_text(
+  self : Client,
+  args : Array[String],
+) -> Resp raise ValkeyError {
   self.send_encoded(encode_text_command(args))
 }
 
@@ -115,80 +85,69 @@ pub fn hello_args(
       args.push(text("default"))
       args.push(text(pass))
     }
-    (Some(user), None) => {
-      // Username without password is not a valid AUTH form; keep HELLO clean.
-      let _ = user
-    }
-    (None, None) => ()
+    (Some(_), None) | (None, None) => ()
   }
-  match client_name {
-    Some(name) => {
-      args.push(text("SETNAME"))
-      args.push(text(name))
-    }
-    None => ()
+  if client_name is Some(name) {
+    args.push(text("SETNAME"))
+    args.push(text(name))
   }
   args
 }
 
 ///|
-pub async fn connect(
+pub fn connect_with(
+  transport : &@socket.Transport,
+  username~ : String? = None,
+  password~ : String? = None,
+  database~ : Int32? = None,
+  timeout_ms~ : Int32 = 0,
+  client_name~ : String? = None,
+) -> Client raise ValkeyError {
+  let client : Client = {
+    transport,
+    decoder: Decoder(),
+    queue: @deque.Deque([]),
+    pushes: [],
+    closed: false,
+  }
+  errdefer client.close()
+  let info = client.cmd(hello_args(username~, password~, client_name~))
+  guard info is Map(_) else {
+    raise ValkeyError("expected RESP3 HELLO map reply")
+  }
+  if database is Some(db) {
+    let _ = client.cmd(args_select(db.to_int64()))
+  }
+  transport.set_timeout(if timeout_ms > 0 { timeout_ms } else { 0 })
+  client
+}
+
+///|
+pub fn connect(
   host : String,
   port~ : Int32 = 6379,
   username~ : String? = None,
   password~ : String? = None,
-  database~ : Int? = None,
+  database~ : Int32? = None,
   tls~ : @socket.TlsMode = @socket.TlsMode::Off,
   connect_timeout_ms~ : Int32 = 5000,
   timeout_ms~ : Int32 = 0,
   client_name~ : String? = None,
 ) -> Client raise ValkeyError {
-  let transport = try {
-    @socket.connect(host, port, mode=tls, timeout_ms=connect_timeout_ms)
-  } catch {
+  let transport = @socket.connect(
+    host,
+    port,
+    mode=tls,
+    timeout_ms=connect_timeout_ms,
+  ) catch {
     @socket.SocketError(msg) => raise ValkeyError(msg)
   }
-  let client : Client = {
+  connect_with(
     transport,
-    decoder: Decoder(),
-    queue: [],
-    pushes: [],
-    closed: false,
-  }
-  let hello = hello_args(username~, password~, client_name~)
-  let info = try {
-    client.cmd(hello)
-  } catch {
-    err => {
-      client.close()
-      raise err
-    }
-  }
-  match info {
-    Map(_) => ()
-    _ => {
-      client.close()
-      raise ValkeyError("expected RESP3 HELLO map reply")
-    }
-  }
-  match database {
-    Some(db) => {
-      let _ = try {
-        client.cmd([text("SELECT"), text(db.to_string())])
-      } catch {
-        err => {
-          client.close()
-          raise err
-        }
-      }
-      ()
-    }
-    None => ()
-  }
-  if timeout_ms > 0 {
-    transport.set_timeout(timeout_ms)
-  } else {
-    transport.set_timeout(0)
-  }
-  client
+    username~,
+    password~,
+    database~,
+    timeout_ms~,
+    client_name~,
+  )
 }

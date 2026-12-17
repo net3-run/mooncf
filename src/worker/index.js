@@ -2,13 +2,14 @@ import { loadExports, wasmMeta } from "./wasm.js";
 
 const STATUS_OK = 200,
   STATUS_NOT_FOUND = 404,
+  STATUS_METHOD_NOT_ALLOWED = 405,
   STATUS_SERVER_ERROR = 500,
   DEFAULT_HOST = "127.0.0.1",
   DEFAULT_VALKEY_PORT = 6379,
   DEFAULT_PG_PORT = 5432,
   TLS_OFF = 0,
-  TLS_STARTTLS = 1,
-  TLS_ON = 2,
+  TLS_ON = 1,
+  TLS_STARTTLS = 2,
   json = (data, status = STATUS_OK) => Response.json(data, { status }),
   envText = (env, name, fallback = "") => {
     const value = env?.[name];
@@ -17,8 +18,8 @@ const STATUS_OK = 200,
   parseTlsMode = (value, fallback = TLS_OFF) => {
     if (value === undefined || value === null || value === "") return fallback;
     const mode = String(value).trim().toLowerCase();
-    if (mode === "on" || mode === "direct" || mode === "true" || mode === "2") return TLS_ON;
-    if (mode === "starttls" || mode === "1") return TLS_STARTTLS;
+    if (mode === "on" || mode === "direct" || mode === "true" || mode === "1") return TLS_ON;
+    if (mode === "starttls" || mode === "2") return TLS_STARTTLS;
     return TLS_OFF;
   },
   infoField = (text, names) => {
@@ -57,9 +58,9 @@ const route = async (request, env, url) => {
     return json({ error: "not_found", path: url.pathname }, STATUS_NOT_FOUND);
   }
   if (request.method !== "GET") {
-    return json({ error: "method_not_allowed" }, 405);
+    return json({ error: "method_not_allowed" }, STATUS_METHOD_NOT_ALLOWED);
   }
-  const ex = loadExports(env),
+  const ex = loadExports(),
     { import_li, export_li } = wasmMeta(),
     pg = pgConf(env),
     vk = valkeyConf(env);

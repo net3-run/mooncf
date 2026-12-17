@@ -1,16 +1,13 @@
 pkgtype(kind: "library")
 
 import {
-  "3tieto/cfcore/socket" @socket,
-  "moonbitlang/core/encoding/utf8" @utf8,
-  "moonbitlang/core/buffer" @buffer,
-  "moonbitlang/core/string" @string,
+  "3tieto/cfcore/socket",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/deque",
+  "moonbitlang/core/string",
 }
 
 options(
-  link: {
-    "wasm-gc": {
-      "use-js-builtin-string": true,
-    },
-  },
+  link: { "wasm-gc": { "use-js-builtin-string": true } },
 )

@@ -20,3 +20,13 @@ test "latin1 empty and embedded nul" {
   let back = @socket.latin1_to_bytes(str)
   assert_eq(back, data)
 }
+
+///|
+test "tls mode int roundtrip" {
+  assert_eq(@socket.TlsMode::from_int(0), @socket.TlsMode::Off)
+  assert_eq(@socket.TlsMode::from_int(1), @socket.TlsMode::On)
+  assert_eq(@socket.TlsMode::from_int(2), @socket.TlsMode::StartTls)
+  assert_eq(@socket.TlsMode::from_int(99), @socket.TlsMode::Off)
+  assert_eq(@socket.TlsMode::On.to_int(), 1)
+  assert_eq(@socket.TlsMode::StartTls.to_int(), 2)
+}

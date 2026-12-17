@@ -534,11 +534,11 @@ pub fn args_setnx(key : String, value : String) -> Array[Arg] {
 pub const CMD_SETNX : String = "SETNX"
 
 ///|
-pub fn args_sismember(key : String, member : String) -> Array[Arg] {
+pub fn args_sismember(key : String, member_name : String) -> Array[Arg] {
   let args : Array[Arg] = []
   args.push(text("SISMEMBER"))
   args.push(text(key))
-  args.push(text(member))
+  args.push(text(member_name))
   args
 }
 
@@ -658,11 +658,11 @@ pub fn args_zrem(key : String, members : Array[String]) -> Array[Arg] {
 pub const CMD_ZREM : String = "ZREM"
 
 ///|
-pub fn args_zscore(key : String, member : String) -> Array[Arg] {
+pub fn args_zscore(key : String, member_name : String) -> Array[Arg] {
   let args : Array[Arg] = []
   args.push(text("ZSCORE"))
   args.push(text(key))
-  args.push(text(member))
+  args.push(text(member_name))
   args
 }
 

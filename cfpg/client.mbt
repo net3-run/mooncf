@@ -58,7 +58,9 @@ pub fn PgClient::take_notices(self : PgClient) -> Array[PgError] {
 }
 
 ///|
-pub fn PgClient::take_notifications(self : PgClient) -> Array[(Int32, String, String)] {
+pub fn PgClient::take_notifications(
+  self : PgClient,
+) -> Array[(Int32, String, String)] {
   let out = self.notifications.copy()
   self.notifications.clear()
   out
@@ -123,7 +125,7 @@ pub fn affected_rows_from_tag(tag : String) -> Int64 {
   for part in tag.split(" ") {
     last = part.to_owned()
   }
-  try @string.parse_int64(last) catch {
+  @string.parse_int64(last) catch {
     _ => 0L
   }
 }
@@ -146,12 +148,17 @@ fn handle_handshake_frame(
         CleartextPassword =>
           match password {
             Some(pass) => write_bytes(client, password_message(pass))
-            None => raise PgAuthError("PostgreSQL password required for cleartext auth")
+            None =>
+              raise PgAuthError(
+                "PostgreSQL password required for cleartext auth",
+              )
           }
         Md5Password(salt) =>
           match password {
-            Some(pass) => write_bytes(client, md5_password_message(pass, user, salt))
-            None => raise PgAuthError("PostgreSQL password required for MD5 auth")
+            Some(pass) =>
+              write_bytes(client, md5_password_message(pass, user, salt))
+            None =>
+              raise PgAuthError("PostgreSQL password required for MD5 auth")
           }
         Sasl(mechanisms) => {
           if !mechanisms.contains("SCRAM-SHA-256") {
@@ -163,7 +170,10 @@ fn handle_handshake_frame(
               auth.scram = Some(scram)
               write_bytes(client, first)
             }
-            None => raise PgAuthError("PostgreSQL password required for SCRAM-SHA-256")
+            None =>
+              raise PgAuthError(
+                "PostgreSQL password required for SCRAM-SHA-256",
+              )
           }
         }
         SaslContinue(server_first) =>
@@ -174,7 +184,8 @@ fn handle_handshake_frame(
               }
               write_bytes(client, reply)
             }
-            None => raise PgAuthError("unexpected SASLContinue without SCRAM state")
+            None =>
+              raise PgAuthError("unexpected SASLContinue without SCRAM state")
           }
         SaslFinal(server_final) =>
           match auth.scram {
@@ -186,9 +197,13 @@ fn handle_handshake_frame(
                 raise PgAuthError("invalid PostgreSQL SCRAM server signature")
               }
             }
-            None => raise PgAuthError("unexpected SASLFinal without SCRAM state")
+            None =>
+              raise PgAuthError("unexpected SASLFinal without SCRAM state")
           }
-        OtherAuth(code) => raise PgAuthError("unsupported PostgreSQL authentication mode \{code}")
+        OtherAuth(code) =>
+          raise PgAuthError(
+            "unsupported PostgreSQL authentication mode \{code}",
+          )
       }
       false
     }
@@ -211,11 +226,16 @@ fn handle_handshake_frame(
       }
       client.tx_status = frame.payload[0]
       if !auth.authenticated {
-        raise PgProtocolFailure("PostgreSQL became ready without authentication")
+        raise PgProtocolFailure(
+          "PostgreSQL became ready without authentication",
+        )
       }
       true
     }
-    _ => raise PgProtocolFailure("unexpected PostgreSQL handshake frame: \{frame.tag.to_int()}")
+    _ =>
+      raise PgProtocolFailure(
+        "unexpected PostgreSQL handshake frame: \{frame.tag.to_int()}",
+      )
   }
 }
 
@@ -223,6 +243,21 @@ fn handle_handshake_frame(
 priv struct AuthState {
   mut authenticated : Bool
   mut scram : ScramClient?
+}
+
+///|
+pub fn PgClient::from_transport(transport : &@socket.Transport) -> PgClient {
+  {
+    transport,
+    decoder: FrameDecoder(),
+    frames: @deque.Deque([]),
+    closed: false,
+    server_params: Map([]),
+    notices: [],
+    notifications: [],
+    type_map: Map([]),
+    tx_status: b'I',
+  }
 }
 
 ///|
@@ -235,17 +270,7 @@ pub fn connect_with(
   timeout_ms~ : Int32 = 0,
   application_name~ : String? = None,
 ) -> PgClient raise PgClientError {
-  let client : PgClient = {
-    transport,
-    decoder: FrameDecoder(),
-    frames: @deque.Deque([]),
-    closed: false,
-    server_params: Map([]),
-    notices: [],
-    notifications: [],
-    type_map: Map([]),
-    tx_status: b'I',
-  }
+  let client = PgClient::from_transport(transport)
   errdefer client.close()
   let user_name = user.unwrap_or(database)
   if tls is @socket.TlsMode::StartTls {
@@ -258,7 +283,8 @@ pub fn connect_with(
       }
       match chunk {
         Some(data) => response = data
-        None => raise PgTransportError("PostgreSQL closed during TLS negotiation")
+        None =>
+          raise PgTransportError("PostgreSQL closed during TLS negotiation")
       }
     }
     if response[0] != b'S' {
@@ -277,7 +303,7 @@ pub fn connect_with(
     extra_params.push(("application_name", name))
   }
   write_bytes(client, startup(database, user_name, extra=extra_params))
-  let auth : AuthState = { authenticated: false, scram: None }
+  let auth : AuthState = { authenticated: false, scram: None, }
   while true {
     let frame = next_frame(client)
     if handle_handshake_frame(client, frame, user_name, password, auth) {
@@ -300,7 +326,12 @@ pub fn connect(
   timeout_ms~ : Int32 = 0,
   application_name~ : String? = None,
 ) -> PgClient raise PgClientError {
-  let transport = @socket.connect(host, port, mode=tls, timeout_ms=connect_timeout_ms) catch {
+  let transport = @socket.connect(
+    host,
+    port,
+    mode=tls,
+    timeout_ms=connect_timeout_ms,
+  ) catch {
     @socket.SocketError(msg) => raise PgTransportError(msg)
   }
   connect_with(
@@ -346,7 +377,11 @@ pub fn PgClient::query(
         }
       }
       b'D' => {
-        let row = parse_data_row(frame.payload, columns, type_map=Some(self.type_map)) catch {
+        let row = parse_data_row(
+          frame.payload,
+          columns,
+          type_map=Some(self.type_map),
+        ) catch {
           PgProtocolError(msg) => raise PgProtocolFailure(msg)
         }
         rows.push(row)
@@ -374,13 +409,16 @@ pub fn PgClient::query(
         break
       }
       b'1' | b'2' | b'3' | b'n' | b's' | b'I' | b't' => ()
-      _ => raise PgProtocolFailure("unexpected PostgreSQL frame: \{frame.tag.to_int()}")
+      _ =>
+        raise PgProtocolFailure(
+          "unexpected PostgreSQL frame: \{frame.tag.to_int()}",
+        )
     }
   }
   if server_error is Some(err) {
     raise PgServerError(err)
   }
-  { columns, rows, command_tag }
+  { columns, rows, command_tag, }
 }
 
 ///|
@@ -457,12 +495,17 @@ pub fn ResultSet::column_index(self : ResultSet, name : String) -> Int32? {
 }
 
 ///|
-pub fn ResultSet::get(self : ResultSet, row_index : Int32, name : String) -> PgValue? {
+pub fn ResultSet::get(
+  self : ResultSet,
+  row_index : Int32,
+  name : String,
+) -> PgValue? {
   if row_index < 0 || row_index >= self.rows.length() {
     return None
   }
   match self.column_index(name) {
-    Some(index) if index < self.rows[row_index].length() => Some(self.rows[row_index][index])
+    Some(index) if index < self.rows[row_index].length() =>
+      Some(self.rows[row_index][index])
     _ => None
   }
 }

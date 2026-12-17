@@ -30,6 +30,13 @@ The full demo wasm is about 136.6 KB after `moon-wasm-opt` (Brotli 48.8 KB).
     - [Automated Testing and Deployment](#automated-testing-and-deployment)
     - [Common Commands](#common-commands)
 - [5. PostgreSQL and Valkey Client Libraries](#5-postgresql-and-valkey-client-libraries)
+  - [Package Layout and Installation](#package-layout-and-installation)
+  - [Async Model](#async-model)
+  - [PostgreSQL Example](#postgresql-example)
+  - [Valkey (RESP3) Example](#valkey-resp3-example)
+  - [Cache-Aside Demo](#cache-aside-demo)
+  - [Codegen and Tests](#codegen-and-tests)
+  - [Deployment Configuration (`conf/`, `./init.sh`, `./dist.js`)](#deployment-configuration-conf-initsh-distjs)
 - [6. References](#6-references)
 - [7. License](#7-license)
 
@@ -592,7 +599,7 @@ export const PG_TLS = 'direct' // off | starttls | on/direct
 - [Cloudflare Workers Documentation: Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
 - [mooncf Live Demo](https://mooncf-app.5kk.workers.dev/)
 
-
 ## 7. License
 
 MIT. See `LICENSE` in the repository root.
+

@@ -16,18 +16,18 @@ const MAX_DEPTH : Int32 = 128
 
 ///|
 priv enum ParseResult {
-  Parsed(Resp, Int32)
+  Parsed(Resp, BytesView)
   NeedMore
 }
 
 ///|
 pub struct Decoder {
-  priv mut pending : @buffer.Buffer
+  priv mut pending : Bytes
 }
 
 ///|
 pub fn Decoder::Decoder() -> Decoder {
-  { pending: @buffer.Buffer() }
+  { pending: b"", }
 }
 
 ///|
@@ -36,186 +36,139 @@ pub fn Decoder::pending_length(self : Decoder) -> Int32 {
 }
 
 ///|
-fn find_crlf(view : ArrayView[Byte], start : Int32) -> Int32? {
-  let len = view.length()
-  let mut i = start
-  while i + 1 < len {
-    if view[i] == b'\r' && view[i + 1] == b'\n' {
-      return Some(i)
-    }
-    i += 1
-  }
-  None
-}
-
-///|
-fn bytes_view_slice(view : ArrayView[Byte], start : Int32, end : Int32) -> Bytes {
-  Bytes::from_array(view[start:end])
-}
-
-///|
-fn line_string(view : ArrayView[Byte], start : Int32, end : Int32) -> String {
-  @utf8.decode_lossy(bytes_view_slice(view, start, end))
-}
-
-///|
-fn parse_i64_line(view : ArrayView[Byte], start : Int32, end : Int32) -> Int64 raise RespError {
-  let text = line_string(view, start, end)
-  try {
-    @string.parse_int64(text)
-  } catch {
-    _ => raise RespError("invalid RESP integer: " + text)
+fn parse_i64_line(line : BytesView) -> Int64 raise RespError {
+  let text = @utf8.decode_lossy(line)
+  @string.parse_int64(text) catch {
+    _ => raise RespError("invalid RESP integer: \{text}")
   }
 }
 
 ///|
-fn parse_double_line(view : ArrayView[Byte], start : Int32, end : Int32) -> Double raise RespError {
-  let text = line_string(view, start, end)
-  if text == "inf" {
-    return 1.0 / 0.0
-  }
-  if text == "-inf" {
-    return -1.0 / 0.0
-  }
-  if text == "nan" {
-    return 0.0 / 0.0
-  }
-  try {
-    @string.parse_double(text)
-  } catch {
-    _ => raise RespError("invalid RESP double: " + text)
+fn parse_double_line(line : BytesView) -> Double raise RespError {
+  let text = @utf8.decode_lossy(line)
+  match text {
+    "inf" => 1.0 / 0.0
+    "-inf" => -1.0 / 0.0
+    "nan" => 0.0 / 0.0
+    _ =>
+      @string.parse_double(text) catch {
+        _ => raise RespError("invalid RESP double: \{text}")
+      }
   }
 }
 
 ///|
-fn parse_len(view : ArrayView[Byte], start : Int32, end : Int32, label : String) -> Int64 raise RespError {
-  let value = parse_i64_line(view, start, end)
+fn parse_len(
+  line : BytesView,
+  is_bytes : Bool,
+  label : String,
+) -> Int64 raise RespError {
+  let value = parse_i64_line(line)
   if value < -1L {
-    raise RespError("negative RESP " + label + " length: " + value.to_string())
+    raise RespError("negative RESP \{label} length: \{value}")
   }
-  let max = if label == "bulk" || label == "verbatim" || label == "blob error" {
-    MAX_BULK
-  } else {
-    MAX_ELEMENTS
-  }
+  let max = if is_bytes { MAX_BULK } else { MAX_ELEMENTS }
   if value > max {
-    raise RespError("RESP " + label + " length too large: " + value.to_string())
+    raise RespError("RESP \{label} length too large: \{value}")
   }
   value
 }
 
 ///|
 fn parse_bulk_payload(
-  view : ArrayView[Byte],
-  crlf : Int32,
+  rest : BytesView,
   len : Int64,
-) -> (Bytes, Int32)? raise RespError {
-  let start = crlf + 2
-  let data_len = len.to_int()
-  let next = start + data_len + 2
-  if next > view.length() {
+) -> (Bytes, BytesView)? raise RespError {
+  let n = len.to_int()
+  if rest.length() < n + 2 {
     return None
   }
-  if view[next - 2] != b'\r' || view[next - 1] != b'\n' {
+  if rest[n] != b'\r' || rest[n + 1] != b'\n' {
     raise RespError("RESP bulk payload missing CRLF")
   }
-  Some((bytes_view_slice(view, start, start + data_len), next))
+  Some((rest[:n].to_owned(), rest[n + 2:]))
 }
 
 ///|
-fn parse_value(
-  view : ArrayView[Byte],
-  pos : Int32,
-  depth : Int32,
+fn parse_bulk_like(
+  line : BytesView,
+  rest : BytesView,
+  label : String,
+  wrap : (Bytes) -> Resp raise RespError,
 ) -> ParseResult raise RespError {
-  if pos >= view.length() {
+  let len = parse_len(line, true, label)
+  if len == -1L {
+    return Parsed(Null, rest)
+  }
+  match parse_bulk_payload(rest, len) {
+    Some((data, next)) => Parsed(wrap(data), next)
+    None => NeedMore
+  }
+}
+
+///|
+fn parse_value(view : BytesView, depth : Int32) -> ParseResult raise RespError {
+  if view.length() == 0 {
     return NeedMore
   }
   if depth <= 0 {
     raise RespError("RESP nesting too deep")
   }
-  let kind = view[pos]
-  let line_start = pos + 1
-  let crlf = match find_crlf(view, line_start) {
-    Some(i) => i
+  let kind = view[0]
+  let after_kind = view[1:]
+  let crlf = match after_kind.find(b"\r\n") {
+    Some(offset) => offset
     None => {
-      if view.length() - pos > MAX_LINE {
+      if view.length() > MAX_LINE {
         raise RespError("RESP line too long")
       }
       return NeedMore
     }
   }
-  if crlf - pos > MAX_LINE {
+  if crlf + 1 > MAX_LINE {
     raise RespError("RESP line too long")
   }
-  let next_line = crlf + 2
+  let line = after_kind[:crlf]
+  let next_line = after_kind[crlf + 2:]
   match kind {
-    b'+' => Parsed(Simple(line_string(view, line_start, crlf)), next_line)
-    b'-' => Parsed(Error(line_string(view, line_start, crlf)), next_line)
-    b':' => Parsed(Int(parse_i64_line(view, line_start, crlf)), next_line)
-    b'(' => Parsed(Big(line_string(view, line_start, crlf)), next_line)
-    b',' => Parsed(Double(parse_double_line(view, line_start, crlf)), next_line)
+    b'+' => Parsed(Simple(@utf8.decode_lossy(line)), next_line)
+    b'-' => Parsed(Error(@utf8.decode_lossy(line)), next_line)
+    b':' => Parsed(Int(parse_i64_line(line)), next_line)
+    b'(' => Parsed(Big(@utf8.decode_lossy(line)), next_line)
+    b',' => Parsed(Double(parse_double_line(line)), next_line)
     b'_' => {
-      if crlf != line_start {
+      if line.length() != 0 {
         raise RespError("invalid RESP null line")
       }
       Parsed(Null, next_line)
     }
     b'#' => {
-      let text = line_string(view, line_start, crlf)
+      let text = @utf8.decode_lossy(line)
       match text {
         "t" => Parsed(Bool(true), next_line)
         "f" => Parsed(Bool(false), next_line)
-        _ => raise RespError("invalid RESP bool: " + text)
+        _ => raise RespError("invalid RESP bool: \{text}")
       }
     }
-    b'$' => {
-      let len = parse_len(view, line_start, crlf, "bulk")
-      if len == -1L {
-        return Parsed(Null, next_line)
-      }
-      match parse_bulk_payload(view, crlf, len) {
-        Some((data, next)) => Parsed(Bulk(data), next)
-        None => NeedMore
-      }
-    }
-    b'!' => {
-      let len = parse_len(view, line_start, crlf, "blob error")
-      if len == -1L {
-        return Parsed(Null, next_line)
-      }
-      match parse_bulk_payload(view, crlf, len) {
-        Some((data, next)) => Parsed(BlobError(data), next)
-        None => NeedMore
-      }
-    }
-    b'=' => {
-      let len = parse_len(view, line_start, crlf, "verbatim")
-      if len == -1L {
-        return Parsed(Null, next_line)
-      }
-      match parse_bulk_payload(view, crlf, len) {
-        Some((data, next)) => {
-          if data.length() < 4 || data[3] != b':' {
-            raise RespError("invalid RESP verbatim payload")
-          }
-          let encoding = @utf8.decode_lossy(data[0:3])
-          let body = Bytes::from_array(data[4:].to_array())
-          Parsed(Verbatim(encoding, body), next)
+    b'$' => parse_bulk_like(line, next_line, "bulk", data => Bulk(data))
+    b'!' =>
+      parse_bulk_like(line, next_line, "blob error", data => BlobError(data))
+    b'=' =>
+      parse_bulk_like(line, next_line, "verbatim", data => {
+        if data.length() < 4 || data[3] != b':' {
+          raise RespError("invalid RESP verbatim payload")
         }
-        None => NeedMore
-      }
-    }
+        Verbatim(@utf8.decode_lossy(data[:3]), data[4:].to_owned())
+      })
     b'*' | b'~' | b'>' => {
-      let count = parse_len(view, line_start, crlf, "array")
+      let count = parse_len(line, false, "array")
       if count == -1L {
         return Parsed(Null, next_line)
       }
-      let n = count.to_int()
       let items : Array[Resp] = []
       let mut cursor = next_line
-      for i = 0; i < n; i = i + 1 {
-        match parse_value(view, cursor, depth - 1) {
+      for _ in 0..<count.to_int() {
+        match parse_value(cursor, depth - 1) {
           NeedMore => return NeedMore
           Parsed(item, next) => {
             items.push(item)
@@ -231,22 +184,21 @@ fn parse_value(
       Parsed(value, cursor)
     }
     b'%' => {
-      let count = parse_len(view, line_start, crlf, "map")
+      let count = parse_len(line, false, "map")
       if count == -1L {
         return Parsed(Null, next_line)
       }
-      let n = count.to_int()
       let pairs : Array[(Resp, Resp)] = []
       let mut cursor = next_line
-      for i = 0; i < n; i = i + 1 {
-        let key = match parse_value(view, cursor, depth - 1) {
+      for _ in 0..<count.to_int() {
+        let key = match parse_value(cursor, depth - 1) {
           NeedMore => return NeedMore
           Parsed(v, next) => {
             cursor = next
             v
           }
         }
-        let value = match parse_value(view, cursor, depth - 1) {
+        let value = match parse_value(cursor, depth - 1) {
           NeedMore => return NeedMore
           Parsed(v, next) => {
             cursor = next
@@ -258,57 +210,57 @@ fn parse_value(
       Parsed(Map(pairs), cursor)
     }
     b'|' => {
-      let count = parse_len(view, line_start, crlf, "attribute")
+      let count = parse_len(line, false, "attribute")
       if count == -1L {
         return Parsed(Null, next_line)
       }
-      let n = count.to_int()
       let mut cursor = next_line
-      for i = 0; i < n; i = i + 1 {
-        match parse_value(view, cursor, depth - 1) {
+      for _ in 0..<count.to_int() {
+        match parse_value(cursor, depth - 1) {
           NeedMore => return NeedMore
           Parsed(_, next) => cursor = next
         }
-        match parse_value(view, cursor, depth - 1) {
+        match parse_value(cursor, depth - 1) {
           NeedMore => return NeedMore
           Parsed(_, next) => cursor = next
         }
       }
       // Attributes are metadata for the following value.
-      parse_value(view, cursor, depth)
+      parse_value(cursor, depth)
     }
-    _ => raise RespError("invalid RESP3 prefix byte: " + kind.to_int().to_string())
+    _ => raise RespError("invalid RESP3 prefix byte: \{kind.to_int()}")
   }
 }
 
 ///|
-pub fn Decoder::feed(self : Decoder, chunk : BytesView) -> Array[Resp] raise RespError {
-  self.pending.write_bytesview(chunk)
-  let view = self.pending.view()
-  let mut pos = 0
+pub fn Decoder::feed(
+  self : Decoder,
+  chunk : BytesView,
+) -> Array[Resp] raise RespError {
+  let combined = if self.pending.length() == 0 {
+    b""
+  } else {
+    let buf = @buffer.Buffer(capacity=self.pending.length() + chunk.length())
+    buf.write_bytesview(self.pending)
+    buf.write_bytesview(chunk)
+    buf.to_bytes()
+  }
+  let mut view = if self.pending.length() == 0 { chunk } else { combined[:] }
   let out : Array[Resp] = []
-  while pos < view.length() {
-    match parse_value(view, pos, MAX_DEPTH) {
+  while view.length() > 0 {
+    match parse_value(view, MAX_DEPTH) {
       NeedMore => break
       Parsed(value, next) => {
         out.push(value)
-        pos = next
+        view = next
       }
     }
   }
-  if pos > 0 {
-    if pos >= view.length() {
-      self.pending.reset()
-    } else {
-      let rest = @buffer.from_array(view[pos:])
-      self.pending = rest
-    }
-  }
+  self.pending = if view.length() == 0 { b"" } else { view.to_owned() }
   out
 }
 
 ///|
 pub fn decode_all(data : Bytes) -> Array[Resp] raise RespError {
-  let decoder = Decoder()
-  decoder.feed(data)
+  Decoder().feed(data)
 }

@@ -27,7 +27,7 @@ pub fn PgValue::as_text(self : PgValue) -> String? {
 pub fn PgValue::as_int(self : PgValue) -> Int64? {
   match self {
     Int(i) => Some(i)
-    Text(s) => try Some(@string.parse_int64(s)) catch { _ => None }
+    Text(s) => Some(@string.parse_int64(s)) catch { _ => None }
     _ => None
   }
 }
@@ -73,7 +73,7 @@ pub struct PgError {
 }
 
 ///|
-pub impl Show for PgError with output(self, logger) {
+pub impl Show for PgError with fn output(self, logger) {
   logger.write_string(self.message)
   if self.code != "" {
     logger.write_string(" (\{self.code})")
@@ -135,7 +135,9 @@ pub fn parse_auth(payload : Bytes) -> AuthMessage raise PgProtocolError {
 }
 
 ///|
-pub fn parse_row_description(payload : Bytes) -> Array[Column] raise PgProtocolError {
+pub fn parse_row_description(
+  payload : Bytes,
+) -> Array[Column] raise PgProtocolError {
   guard payload[:] is [u16be(count), .. rest] else {
     raise PgProtocolError("short RowDescription")
   }
@@ -143,15 +145,16 @@ pub fn parse_row_description(payload : Bytes) -> Array[Column] raise PgProtocolE
   let mut view = rest
   for _ in 0..<count.reinterpret_as_int() {
     let (name, after_name) = cstring(view)
-    guard after_name is [
-      i32be(table_oid),
-      i16be(column_id),
-      i32be(type_oid),
-      i16be(type_size),
-      i32be(type_modifier),
-      i16be(format),
-      .. next,
-    ] else {
+    guard after_name
+      is [
+        i32be(table_oid),
+        i16be(column_id),
+        i32be(type_oid),
+        i16be(type_size),
+        i32be(type_modifier),
+        i16be(format),
+        .. next,
+      ] else {
       raise PgProtocolError("truncated RowDescription column")
     }
     columns.push({
@@ -201,7 +204,7 @@ fn decode_column_value(column : Column, raw : Bytes) -> PgValue {
       // text format is hex with "\x" prefix
       if raw is [b'\\', b'x', .. hex_bytes] {
         let hex_text = @utf8.decode_lossy(hex_bytes)
-        return try Bytes(@codec.hex_decode(hex_text)) catch {
+        return Bytes(@codec.hex_decode(hex_text)) catch {
           _ => Text("@hex:" + hex_text)
         }
       }
@@ -212,12 +215,12 @@ fn decode_column_value(column : Column, raw : Bytes) -> PgValue {
         return Int(read_binary_int(raw[:]))
       }
       let text = @utf8.decode_lossy(raw)
-      return try Int(@string.parse_int64(text)) catch { _ => Text(text) }
+      return Int(@string.parse_int64(text)) catch { _ => Text(text) }
     }
     OID_FLOAT4 | OID_FLOAT8 => {
       if column.format == 0 {
         let text = @utf8.decode_lossy(raw)
-        return try Float(@string.parse_double(text)) catch { _ => Text(text) }
+        return Float(@string.parse_double(text)) catch { _ => Text(text) }
       }
       if column.type_oid == OID_FLOAT8 && raw[:] is [u64be(bits)] {
         return Float(bits.reinterpret_as_double())
@@ -299,7 +302,7 @@ pub fn parse_error(payload : Bytes) -> PgError raise PgProtocolError {
     }
     view = next
   }
-  { severity, code, message, detail, hint, constraint, table, column }
+  { severity, code, message, detail, hint, constraint, table, column, }
 }
 
 ///|
@@ -308,7 +311,9 @@ pub fn parse_notice(payload : Bytes) -> PgError raise PgProtocolError {
 }
 
 ///|
-pub fn parse_parameter_status(payload : Bytes) -> (String, String) raise PgProtocolError {
+pub fn parse_parameter_status(
+  payload : Bytes,
+) -> (String, String) raise PgProtocolError {
   let (name, rest) = cstring(payload[:])
   let (value, _) = cstring(rest)
   (name, value)
@@ -324,11 +329,15 @@ pub fn parse_ready_for_query(payload : Bytes) -> Byte raise PgProtocolError {
 
 ///|
 pub fn parse_command_complete(payload : Bytes) -> String {
-  try cstring(payload[:]).0 catch { _ => "" }
+  cstring(payload[:]).0 catch {
+    _ => ""
+  }
 }
 
 ///|
-pub fn parse_backend_key(payload : Bytes) -> (Int32, Int32) raise PgProtocolError {
+pub fn parse_backend_key(
+  payload : Bytes,
+) -> (Int32, Int32) raise PgProtocolError {
   guard payload[:] is [i32be(pid), i32be(key)] else {
     raise PgProtocolError("invalid BackendKeyData")
   }
@@ -336,7 +345,9 @@ pub fn parse_backend_key(payload : Bytes) -> (Int32, Int32) raise PgProtocolErro
 }
 
 ///|
-pub fn parse_notification(payload : Bytes) -> (Int32, String, String) raise PgProtocolError {
+pub fn parse_notification(
+  payload : Bytes,
+) -> (Int32, String, String) raise PgProtocolError {
   guard payload[:] is [i32be(pid), .. rest] else {
     raise PgProtocolError("invalid NotificationResponse")
   }
@@ -346,7 +357,9 @@ pub fn parse_notification(payload : Bytes) -> (Int32, String, String) raise PgPr
 }
 
 ///|
-pub fn parse_parameter_description(payload : Bytes) -> Array[Int32] raise PgProtocolError {
+pub fn parse_parameter_description(
+  payload : Bytes,
+) -> Array[Int32] raise PgProtocolError {
   guard payload[:] is [u16be(count_u), .. initial] else {
     raise PgProtocolError("short ParameterDescription")
   }
@@ -388,7 +401,7 @@ pub fn PgValue::as_float(self : PgValue) -> Double? {
   match self {
     Float(f) => Some(f)
     Int(i) => Some(i.to_double())
-    Text(s) => try Some(@string.parse_double(s)) catch { _ => None }
+    Text(s) => Some(@string.parse_double(s)) catch { _ => None }
     _ => None
   }
 }

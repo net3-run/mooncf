@@ -42,7 +42,11 @@ pub fn hmac_sha256(key : BytesView, data : BytesView) -> Bytes {
 }
 
 ///|
-pub fn pbkdf2_sha256(password : BytesView, salt : BytesView, iterations : Int32) -> Bytes {
+pub fn pbkdf2_sha256(
+  password : BytesView,
+  salt : BytesView,
+  iterations : Int32,
+) -> Bytes {
   @socket.latin1_to_bytes(
     host_crypto_pbkdf2_sha256(
       @socket.bytes_to_latin1(password),

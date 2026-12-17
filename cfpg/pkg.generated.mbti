@@ -96,6 +96,8 @@ pub fn int(Int64) -> PgParam
 
 pub fn md5_password_message(String, String, BytesView) -> Bytes
 
+pub fn null() -> PgParam
+
 pub fn parse_auth(Bytes) -> AuthMessage raise PgProtocolError
 
 pub fn parse_backend_key(Bytes) -> (Int32, Int32) raise PgProtocolError
@@ -192,6 +194,7 @@ pub fn PgClient::begin(Self) -> Unit raise PgClientError
 pub fn PgClient::close(Self) -> Unit
 pub fn PgClient::commit(Self) -> Unit raise PgClientError
 pub fn PgClient::exec(Self, String, params? : Array[PgParam]) -> Int64 raise PgClientError
+pub fn PgClient::from_transport(&@socket.Transport) -> Self
 pub fn PgClient::in_transaction(Self) -> Bool
 pub fn PgClient::is_closed(Self) -> Bool
 pub fn PgClient::query(Self, String, params? : Array[PgParam]) -> ResultSet raise PgClientError
@@ -216,7 +219,7 @@ pub struct PgError {
 }
 pub impl Show for PgError
 
-pub enum PgParam {
+pub(all) enum PgParam {
   Null
   Text(String)
   Int(Int64)

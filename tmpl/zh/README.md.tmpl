@@ -1,0 +1,34 @@
+# {{NAME}}
+
+`{{FULL_NAME}}`：{{DESCRIPTION}}。
+
+## 安装
+
+```sh
+moon add {{FULL_NAME}}
+```
+
+在 `moon.pkg` 中导入：
+
+```
+import {
+  "{{FULL_NAME}}" @{{NAME}},
+}
+```
+
+## 示例
+
+```moonbit
+let msg = @{{NAME}}.greet("world")
+```
+
+## 测试
+
+```sh
+moon check --target wasm-gc --deny-warn
+moon test --target wasm-gc -p {{FULL_NAME}}
+```
+
+## 许可证
+
+MIT

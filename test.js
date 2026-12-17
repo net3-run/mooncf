@@ -13,6 +13,7 @@ const PASS = 0,
   TAIL_CHARS = 1200,
   REQUIRED_IMPORT_LI = ["length", "charCodeAt", "concat", "fromCharCodeArray", "fromCodePoint"],
   UNIT_CHECK_LI = [
+    ["moon-check-deny-warn", "moon", ["check", "--target", "wasm-gc", "--deny-warn"]],
     ["moon-unit-tests", "moon", ["test", "--target", "wasm-gc"]],
     ["bytes-bridge-tests", "bun", ["test", "test/bytes.test.js"]],
     ["tool-valkey-generated-check", "bun", ["tool/gen_valkey.mjs", "--check"]],
@@ -102,7 +103,6 @@ if (!build_ok || !static_imports_ok) {
           for (const [name, fn] of case_li) await runCase(name, fn);
         },
         BASE,
-        false,
       );
     } catch (error) {
       record("workerd-start", FAIL, errorMessage(error));

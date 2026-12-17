@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "3tieto/cfcore/socket"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub fn bytes_to_latin1(BytesView) -> String
 
@@ -33,11 +37,13 @@ pub impl Transport for CfTransport
 #external
 pub type Handle
 
+#derive(Eq, @debug.Debug)
 pub(all) enum TlsMode {
   Off
   On
   StartTls
 }
+pub fn TlsMode::from_int(Int32) -> Self
 pub fn TlsMode::to_int(Self) -> Int32
 
 // Type aliases

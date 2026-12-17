@@ -8,8 +8,6 @@ import { envBindings, loadStageEnv, loadWorkerName } from "./lib/conf.js";
 import { ROOT } from "./lib/workerd.js";
 
 const APP_NAME = process.env.CF_WORKER_NAME ?? (await loadWorkerName("cf")),
-  UPSTREAM_NAME =
-    process.env.CF_UPSTREAM_NAME ?? APP_NAME.replace(/-app$/, "") + "-upstream",
   WORKER_FILE_LI = ["index.js", "wasm.js", "bytes.js", "socket.js", "crypto.js"],
   READY_ATTEMPTS = 30,
   READY_DELAY_MS = 1000,
@@ -22,17 +20,11 @@ const client = await cloudflare(),
   build = await buildWasm();
 console.log("optimized wasm = " + build.summary);
 console.log(
-  "worker = " +
-    APP_NAME +
-    ", upstream = " +
-    UPSTREAM_NAME +
-    ", env vars = " +
-    Object.keys(stage_env).join(","),
+  "worker = " + APP_NAME + ", env vars = " + Object.keys(stage_env).join(","),
 );
 
-const [wasm, upstream_source, ...source_li] = await Promise.all([
+const [wasm, ...source_li] = await Promise.all([
     Bun.file(join(ROOT, build.output)).arrayBuffer(),
-    Bun.file(join(ROOT, "src/worker/upstream.js")).text(),
     ...WORKER_FILE_LI.map((name) => Bun.file(join(ROOT, "src/worker", name)).text()),
   ]),
   app_files = { "mooncf.wasm": wasm };
@@ -40,20 +32,11 @@ WORKER_FILE_LI.forEach((name, idx) => {
   app_files[name] = source_li[idx];
 });
 
-const upstream = await client.upload(UPSTREAM_NAME, "upstream.js", {
-  "upstream.js": upstream_source,
-});
-console.log("uploaded worker " + UPSTREAM_NAME + " (etag " + upstream.etag + ")");
-
-const app = await client.upload(APP_NAME, "index.js", app_files, [
-  { type: "service", name: "UPSTREAM", service: UPSTREAM_NAME },
-  ...env_binding_li,
-]);
+const app = await client.upload(APP_NAME, "index.js", app_files, env_binding_li);
 console.log("uploaded worker " + APP_NAME + " (etag " + app.etag + ")");
 
-await client.enableSubdomain(UPSTREAM_NAME);
 await client.enableSubdomain(APP_NAME);
-console.log("enabled workers.dev subdomain for both workers");
+console.log("enabled workers.dev subdomain for worker");
 
 const base = await client.workersDevBase(APP_NAME);
 console.log("deployed URL = " + base);

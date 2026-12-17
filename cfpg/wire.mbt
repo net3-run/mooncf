@@ -33,12 +33,12 @@ pub struct Frame {
 
 ///|
 pub struct FrameDecoder {
-  priv mut pending : @buffer.Buffer
+  priv mut pending : Bytes
 }
 
 ///|
 pub fn FrameDecoder::FrameDecoder() -> FrameDecoder {
-  { pending: @buffer.Buffer() }
+  { pending: b"", }
 }
 
 ///|
@@ -47,40 +47,31 @@ pub fn FrameDecoder::pending_length(self : FrameDecoder) -> Int32 {
 }
 
 ///|
-fn u32_be(view : ArrayView[Byte], offset : Int32) -> Int32 {
-  let b0 = view[offset].to_int()
-  let b1 = view[offset + 1].to_int()
-  let b2 = view[offset + 2].to_int()
-  let b3 = view[offset + 3].to_int()
-  (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
-}
-
-///|
-pub fn FrameDecoder::feed(self : FrameDecoder, chunk : BytesView) -> Array[Frame] raise PgProtocolError {
-  self.pending.write_bytesview(chunk)
-  let view = self.pending.view()
-  let mut pos = 0
+pub fn FrameDecoder::feed(
+  self : FrameDecoder,
+  chunk : BytesView,
+) -> Array[Frame] raise PgProtocolError {
+  let combined = if self.pending.length() == 0 {
+    b""
+  } else {
+    let buf = @buffer.Buffer(capacity=self.pending.length() + chunk.length())
+    buf.write_bytesview(self.pending)
+    buf.write_bytesview(chunk)
+    buf.to_bytes()
+  }
+  let mut view = if self.pending.length() == 0 { chunk } else { combined[:] }
   let out : Array[Frame] = []
-  while view.length() - pos >= HEADER_LEN {
-    let tag = view[pos]
-    let len = u32_be(view, pos + 1)
+  while view is [tag, i32be(len), .. rest] {
     if len < 4 || len > MAX_FRAME_LEN {
-      raise PgProtocolError("invalid PostgreSQL frame length: " + len.to_string())
+      raise PgProtocolError("invalid PostgreSQL frame length: \{len}")
     }
-    let total = 1 + len
-    if view.length() - pos < total {
+    let payload_len = len - 4
+    if rest.length() < payload_len {
       break
     }
-    let payload = Bytes::from_array(view[pos + HEADER_LEN:pos + total])
-    out.push({ tag, payload, })
-    pos += total
+    out.push({ tag, payload: rest[:payload_len].to_owned(), })
+    view = rest[payload_len:]
   }
-  if pos > 0 {
-    if pos >= view.length() {
-      self.pending.reset()
-    } else {
-      self.pending = @buffer.from_array(view[pos:])
-    }
-  }
+  self.pending = if view.length() == 0 { b"" } else { view.to_owned() }
   out
 }
