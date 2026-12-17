@@ -64,6 +64,13 @@ const route = async (request, env, url) => {
       const { output, elapsed_ms } = await timed(() => ex.valkeyPing(host, port, timeout_ms));
       return json({ host, port, output, elapsed_ms });
     }
+    case "/valkey-kv": {
+      const host = url.searchParams.get("host") ?? "127.0.0.1",
+        port = Number(url.searchParams.get("port") ?? 6379),
+        key = url.searchParams.get("key") ?? "mooncf:demo";
+      const { output, elapsed_ms } = await timed(() => ex.valkeyKvDemo(host, port, key));
+      return json({ host, port, key, output, elapsed_ms });
+    }
     default:
       return json({ error: "not_found", path: url.pathname }, 404);
   }

@@ -11,7 +11,7 @@
 | 05 | [RESP 编码与基础类型](../done/05-resp-codec.md) | 已完成 |
 | 06 | [RESP3 增量流式解析器](../done/06-resp-stream.md) | 已完成 |
 | 07 | [Valkey 握手与连接生命周期](../done/07-valkey-handshake.md) | 已完成 |
-| 08 | [Valkey 核心 KV 命令](08-valkey-kv.md) | 待办 |
+| 08 | [Valkey 核心 KV 命令](../done/08-valkey-kv.md) | 已完成 |
 | 09 | [Valkey Hash/List/Set/ZSet 命令](09-valkey-collections.md) | 待办 |
 | 10 | [Valkey Pipeline 与事务](10-valkey-pipeline.md) | 待办 |
 | 11 | [Valkey 命令生成脚本 `tool/gen_valkey.mjs`](11-tool-valkey.md) | 待办 |
