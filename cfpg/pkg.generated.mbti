@@ -74,7 +74,9 @@ pub fn bytes(Bytes) -> PgParam
 
 pub fn close_complete() -> Bytes
 
-pub async fn connect(String, port? : Int32, database~ : String, user? : String?, password? : String?, tls? : @socket.TlsMode, connect_timeout_ms? : Int32, timeout_ms? : Int32, application_name? : String?) -> PgClient raise PgClientError
+pub fn connect(String, port? : Int32, database~ : String, user? : String?, password? : String?, tls? : @socket.TlsMode, connect_timeout_ms? : Int32, timeout_ms? : Int32, application_name? : String?) -> PgClient raise PgClientError
+
+pub fn connect_with(&@socket.Transport, database~ : String, user? : String?, password? : String?, tls? : @socket.TlsMode, timeout_ms? : Int32, application_name? : String?) -> PgClient raise PgClientError
 
 pub fn constant_time_compare(Bytes, Bytes) -> Bool
 
@@ -186,16 +188,16 @@ pub fn FrameDecoder::pending_length(Self) -> Int32
 pub struct PgClient {
   // private fields
 }
-pub async fn PgClient::begin(Self) -> Unit raise PgClientError
+pub fn PgClient::begin(Self) -> Unit raise PgClientError
 pub fn PgClient::close(Self) -> Unit
-pub async fn PgClient::commit(Self) -> Unit raise PgClientError
-pub async fn PgClient::exec(Self, String, params? : Array[PgParam]) -> Int64 raise PgClientError
+pub fn PgClient::commit(Self) -> Unit raise PgClientError
+pub fn PgClient::exec(Self, String, params? : Array[PgParam]) -> Int64 raise PgClientError
 pub fn PgClient::in_transaction(Self) -> Bool
 pub fn PgClient::is_closed(Self) -> Bool
-pub async fn PgClient::query(Self, String, params? : Array[PgParam]) -> ResultSet raise PgClientError
-pub async fn PgClient::query_one(Self, String, params? : Array[PgParam]) -> Array[PgValue]? raise PgClientError
-pub async fn PgClient::query_scalar(Self, String, params? : Array[PgParam]) -> PgValue? raise PgClientError
-pub async fn PgClient::rollback(Self) -> Unit raise PgClientError
+pub fn PgClient::query(Self, String, params? : Array[PgParam]) -> ResultSet raise PgClientError
+pub fn PgClient::query_one(Self, String, params? : Array[PgParam]) -> Array[PgValue]? raise PgClientError
+pub fn PgClient::query_scalar(Self, String, params? : Array[PgParam]) -> PgValue? raise PgClientError
+pub fn PgClient::rollback(Self) -> Unit raise PgClientError
 pub fn PgClient::server_parameter(Self, String) -> String?
 pub fn PgClient::set_type_decoder(Self, Int32, (Bytes) -> PgValue) -> Unit
 pub fn PgClient::take_notices(Self) -> Array[PgError]

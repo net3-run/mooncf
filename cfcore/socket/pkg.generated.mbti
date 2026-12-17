@@ -43,7 +43,7 @@ pub fn TlsMode::to_int(Self) -> Int32
 // Type aliases
 
 // Traits
-pub trait Transport {
+pub(open) trait Transport {
   fn write(Self, BytesView) -> Int32 raise SocketError
   fn read(Self) -> Bytes? raise SocketError
   fn start_tls(Self) -> Unit raise SocketError

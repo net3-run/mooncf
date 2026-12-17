@@ -163,40 +163,6 @@ const route = async (request, env, url) => {
         elapsed_ms,
       });
     }
-    case "/pg-version": {
-      const pg = pgParams(params, env),
-        { output, elapsed_ms } = await timed(() =>
-          ex.pgVersion(pg.host, pg.port, pg.database, pg.user, pg.password, pg.tls_mode),
-        ),
-        error = outputError(output, "PG_");
-      return json({
-        ok: !error,
-        host: pg.host,
-        port: pg.port,
-        database: pg.database,
-        tls_mode: pg.tls_mode,
-        version: error ? "" : output,
-        error,
-        elapsed_ms,
-      });
-    }
-    case "/valkey-version": {
-      const vk = valkeyParams(params, env),
-        { output, elapsed_ms } = await timed(() =>
-          ex.valkeyVersion(vk.host, vk.port, vk.username, vk.password, vk.tls_mode),
-        ),
-        error = outputError(output, "VALKEY_ERROR");
-      return json({
-        ok: !error,
-        host: vk.host,
-        port: vk.port,
-        tls_mode: vk.tls_mode,
-        version: error ? "" : infoField(output, ["valkey_version", "redis_version"]),
-        mode: error ? "" : infoField(output, ["redis_mode", "server_mode", "mode"]),
-        error,
-        elapsed_ms,
-      });
-    }
     case "/db-version": {
       const pg = pgParams(params, env),
         vk = valkeyParams(params, env);

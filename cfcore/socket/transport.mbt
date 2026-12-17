@@ -28,7 +28,7 @@ pub fn TlsMode::to_int(self : TlsMode) -> Int32 {
 
 ///|
 /// Protocol-neutral byte stream. Implementations may suspend under JSPI.
-pub trait Transport {
+pub(open) trait Transport {
   write(Self, BytesView) -> Int32 raise SocketError
   read(Self) -> Bytes? raise SocketError
   start_tls(Self) -> Unit raise SocketError
