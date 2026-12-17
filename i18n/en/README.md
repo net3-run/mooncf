@@ -388,6 +388,7 @@ Two categories of passes must not be enabled: `--gto` / `--remove-unused-types` 
 | `POST` | `/echo` | Echoes the request body string back (non-POST returns `405`) |
 | `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit calls the upstream `UPSTREAM.fetch` via JSPI |
 | `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit calls `cloudflare:sockets` via JSPI |
+| `GET` | `/pg`, `/valkey`, `/valkey-*`, `/cache` | PostgreSQL, Valkey, and cache-aside demos (see next section) |
 | Other | Any other path | Returns `404` `{ error: "not_found" }` |
 
 #### Automated Testing and Deployment
@@ -414,13 +415,111 @@ After running `./dist.js`, the script recompiles and optimizes the `.wasm`, uplo
 | `./dist.js` | Deploy to Cloudflare and run online validation |
 | `CF_TEST_TCP=1 ./dist.js` | Deploy and force the online TCP validation to run |
 
-## 5. Next Steps
+## 5. PostgreSQL and Valkey Client Libraries
 
-The current project has validated the collaboration between `wasm-gc`, JS String Builtins, JSPI, and `cloudflare:sockets`. The next step is to extend this capability into standalone PostgreSQL and Redis client libraries:
+On top of the baseline, the project is split into reusable MoonBit packages:
 
-1. **Byte Stream Transport Layer (`mooncf/socket`)**: Transform the current single text request into a long-lived binary byte-stream (using `Bytes` / `Uint8Array`) read/write bridge, supporting `secureTransport: "off" | "on" | "starttls"`, `socket.startTls()` upgrade, and timeout handling.
-2. **Redis Client (`mooncf/redis`)**: Implement RESP2 / RESP3 stream parsing and encoding in pure MoonBit, supporting `AUTH` / `HELLO`, common KV/Hash/List/ZSet commands, Pipelines, and `MULTI` / `EXEC`.
-3. **PostgreSQL Client (`mooncf/pg`)**: Implement Wire Protocol v3 in pure MoonBit, including `SSLRequest`, `StartupMessage`, Cleartext / MD5 / SCRAM-SHA-256 authentication, Simple/Extended Query parameterized queries, transactions, and common type decoding.
+| Package | Responsibility |
+| --- | --- |
+| `mooncf/rt` | Minimal async runtime: `run` / `run_noraise` / `spawn_task` / `Task::wait` / `pause` |
+| `mooncf/socket` | Long-lived binary transport: `Transport` trait, `CfTransport`, timeouts, TLS upgrade |
+| `mooncf/pg` | PostgreSQL Wire Protocol v3: `StartupMessage`, `SSLRequest`, Cleartext / MD5 / SCRAM-SHA-256, Simple/Extended Query, transactions, OID type decoding |
+| `mooncf/valkey` | Valkey / Redis client, RESP3 only: incremental decoder, `HELLO 3`, KV/Hash/List/Set/ZSet/SCAN, Pipeline, `MULTI` / `EXEC` |
+| `mooncf/demo` | Worker demo logic: `/pg`, `/valkey`, `/cache` |
+| `src/worker/socket.js` / `crypto.js` / `bytes.js` | Thin Cloudflare `connect()` and WebCrypto glue exposed to wasm through JSPI |
+| `tool/gen_valkey.mjs` / `gen_pg_types.mjs` | Generate MoonBit command builders and OID/error field constants from JSON specs |
+
+### Async Model
+
+Public library APIs are written as MoonBit `async fn`, such as `@pg.connect`, `PgClient::query`, `@valkey.connect`, `@valkey.set`, and `@valkey.pipeline`. Host I/O and WebCrypto are wrapped with `WebAssembly.Suspending` on the JS side; MoonBit calls them with synchronous syntax and V8 JSPI suspends and resumes the Wasm stack at the boundary. Worker exports drive async functions through `@rt.run_noraise(() => { ... })`.
+
+### PostgreSQL Example
+
+```moonbit
+let client = @pg.connect(
+  host,
+  port=5432,
+  database=database,
+  user=Some(user),
+  password=Some(password),
+  tls=@socket.TlsMode::StartTls,
+  connect_timeout_ms=5000,
+  timeout_ms=5000,
+) catch {
+  @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: " + msg
+  @pg.PgServerError(err) => return "PG_SERVER_ERROR: " + err.message
+  @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: " + msg
+  @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: " + msg
+}
+defer client.close()
+let result = client.query(
+  "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data",
+  params=[@pg.text("你好"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff")],
+)
+let row = result.rows[0]
+let name = match row[0].as_text() { Some(s) => s; None => "" }
+```
+
+`PgServerError(PgError)` carries SQLSTATE, detail, hint, constraint, table, and column. Parameterized queries always use the Extended Query protocol. Transactions use `begin` / `commit` / `rollback`.
+
+### Valkey (RESP3) Example
+
+```moonbit
+let conn = @valkey.connect(host, port=6379, password=Some("secret"), timeout_ms=3000)
+defer conn.close()
+let _ = @valkey.set(conn, "user:1", "hello", ex=Some(60L))
+let value = @valkey.get(conn, "user:1")
+let _ = @valkey.hset(conn, "user:1:profile", [("name", "moon"), ("lang", "zh")])
+let profile = @valkey.hgetall(conn, "user:1:profile")
+let replies = @valkey.pipeline(conn, [
+  @valkey.args_incr("counter"),
+  @valkey.args_get("user:1"),
+])
+let tx = @valkey.transaction(conn, [
+  @valkey.args_set("tx:key", "a"),
+  @valkey.args_append("tx:key", "b"),
+  @valkey.args_get("tx:key"),
+])
+```
+
+Valkey support is RESP3 only. Command builders in `src/valkey/cmd_generated.mbt` are generated by `tool/gen_valkey.mjs` from `tool/valkey_commands.json`.
+
+### Cache-Aside Demo
+
+`src/demo/cache_demo.mbt` tries Valkey first, falls back to PostgreSQL `SELECT $1::text`, then writes the result back to Valkey with a 300 second TTL. All steps run in one MoonBit async flow.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/pg?host=...&port=...&database=...&user=...&password=...&tls=0` | PostgreSQL parameterized query, type roundtrip, transactions, error parsing; `tls=0/1/2` for off/starttls/on |
+| `GET` | `/valkey?host=...&port=...&key=...` | Valkey KV demo (alias `/valkey-kv`) |
+| `GET` | `/valkey-ping?...` | `HELLO 3` handshake then `PING` |
+| `GET` | `/valkey-collections?...` | Hash/List/Set/ZSet/SCAN demo |
+| `GET` | `/valkey-pipeline?...` | Pipeline and MULTI/EXEC/DISCARD |
+| `GET` | `/cache?key=...&redis_host=...&redis_port=...&pg_host=...&pg_port=...&database=...&user=...&password=...` | Cache-aside demo: first call `hit=false|source=pg`, second `hit=true|source=valkey` |
+
+### Codegen and Tests
+
+```sh
+bun tool/gen_valkey.mjs            # generate src/valkey/cmd_generated.mbt
+bun tool/gen_pg_types.mjs          # generate src/pg/type_generated.mbt
+bun tool/gen_valkey.mjs --check    # verify generated files are up to date
+```
+
+`./test.js` now runs build, wasm static import checks, 46 MoonBit unit tests, the byte bridge test, generated-file drift checks, baseline workerd route tests, and integration tests against local Valkey / PostgreSQL when reachable (explicitly marked skipped when services are not running). Integration settings: `VALKEY_HOST`, `VALKEY_PORT` (default `127.0.0.1:22100`), `PG_HOST`, `PG_PORT` (default `127.0.0.1:25432`), `PG_DATABASE`, `PG_USER`, `PG_PASSWORD`.
+
+Current full demo wasm is about 136.7 KB after `moon-wasm-opt` (Brotli 48.4 KB), including PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and all demo routes.
+
+Local loopback measurements (2026-12-17, workerd 2026-12-16, Redis 8.10.2, PostgreSQL 19.0, 5 runs):
+
+| Scenario | End-to-end latency (including workerd scheduling) |
+| --- | --- |
+| `/valkey-ping` (TCP connect + `HELLO 3` + `PING`) | ~1.1 ms |
+| `/pg` (StartTLS + SCRAM + parameterized query + temp table transaction/rollback/error parsing) | ~2.5 ms |
+| `/cache` hit (Valkey read) | ~1.0 ms |
+
+These numbers are only for local regression comparison; real latency depends on network distance and TLS handshake cost.
+
+Online deployment uploads `index.js`, `wasm.js`, `bytes.js`, `socket.js`, `crypto.js`, and `mooncf.wasm` through `./dist.js` with the `wasm_esm_integration_builtins` compatibility flag; `/pg`, `/valkey`, and `/cache` accept connection parameters as query parameters.
 
 ## 6. References
 

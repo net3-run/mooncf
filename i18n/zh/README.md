@@ -388,6 +388,7 @@ moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
 | `POST` | `/echo` | 请求体字符串往返（非 POST 返回 `405`） |
 | `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit 经 JSPI 调用上游 `UPSTREAM.fetch` |
 | `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit 经 JSPI 调用 `cloudflare:sockets` |
+| `GET` | `/pg`、`/valkey`、`/valkey-*`、`/cache` | PostgreSQL、Valkey 与 Cache-Aside 演示（详见下一节） |
 | 其他 | 其他路径 | 返回 `404` `{ error: "not_found" }` |
 
 #### 自动化测试与发布
@@ -414,13 +415,129 @@ export const CF_TOKEN = "具有 Workers 编辑权限的 API Token";
 | `./dist.js` | 发布到 Cloudflare 并跑线上验证 |
 | `CF_TEST_TCP=1 ./dist.js` | 发布并强制运行线上 TCP 校验 |
 
-## 五、下一步计划
+## 五、PostgreSQL 与 Valkey 客户端库
 
-当前工程已经验证了 `wasm-gc`、JS String Builtins、JSPI 与 `cloudflare:sockets` 的协作方式，后续计划基于此把能力扩展为独立的 PostgreSQL 与 Redis 客户端库：
+在基线之上，项目已拆分为可按需复用的 MoonBit 包：
 
-1. **字节流传输层（`mooncf/socket`）**：把当前单次文本请求改造为长连接二进制字节流（`Bytes` / `Uint8Array`）读写桥接，支持 `secureTransport: "off" | "on" | "starttls"`、`socket.startTls()` 升级以及超时处理。
-2. **Redis 客户端（`mooncf/redis`）**：用纯 MoonBit 实现 RESP2 / RESP3 流式解析与编码，支持 `AUTH` / `HELLO`、常用 KV/Hash/List/ZSet 命令、Pipeline 与 `MULTI` / `EXEC`。
-3. **PostgreSQL 客户端（`mooncf/pg`）**：用纯 MoonBit 实现 Wire Protocol v3，包括 `SSLRequest`、`StartupMessage`、Cleartext / MD5 / SCRAM-SHA-256 认证、Simple/Extended Query 参数化查询、事务与常用类型解码。
+| 包 | 职责 |
+| --- | --- |
+| `mooncf/rt` | 最小异步运行时：`run` / `run_noraise` / `spawn_task` / `Task::wait` / `pause` |
+| `mooncf/socket` | 长连接二进制传输层：`Transport` trait、`CfTransport`、超时与 TLS 升级 |
+| `mooncf/pg` | PostgreSQL Wire Protocol v3：`StartupMessage`、`SSLRequest`、Cleartext / MD5 / SCRAM-SHA-256、Simple/Extended Query、事务、OID 类型解码 |
+| `mooncf/valkey` | Valkey / Redis 客户端，仅支持 RESP3：增量解码器、`HELLO 3`、KV/Hash/List/Set/ZSet/SCAN、Pipeline、`MULTI` / `EXEC` |
+| `mooncf/demo` | Worker 演示业务：`/pg`、`/valkey`、`/cache` |
+| `src/worker/socket.js` / `crypto.js` / `bytes.js` | Cloudflare `connect()` 与 WebCrypto 的薄胶水，通过 JSPI 暴露给 wasm |
+| `tool/gen_valkey.mjs` / `gen_pg_types.mjs` | 从 JSON 规格生成 MoonBit 命令构造器与 OID/错误字段常量 |
+
+### 异步模型
+
+库的公开 API 使用 MoonBit `async fn` 编写，例如 `@pg.connect`、`PgClient::query`、`@valkey.connect`、`@valkey.set`、`@valkey.pipeline`。宿主 I/O 与 WebCrypto 在 JS 侧用 `WebAssembly.Suspending` 包装，MoonBit 侧以同步外观调用，由 V8 JSPI 在边界处挂起和恢复 Wasm 栈。Worker 导出入口通过 `@rt.run_noraise(() => { ... })` 驱动异步函数。
+
+### PostgreSQL 示例
+
+```moonbit
+#export_name("pg_demo")
+pub fn pg_demo(host : String, database : String, user : String, password : String) -> String {
+  @rt.run_noraise(() => {
+    let client = @pg.connect(
+      host,
+      port=5432,
+      database=database,
+      user=Some(user),
+      password=Some(password),
+      tls=@socket.TlsMode::StartTls,
+      connect_timeout_ms=5000,
+      timeout_ms=5000,
+    ) catch {
+      @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: " + msg
+      @pg.PgServerError(err) => return "PG_SERVER_ERROR: " + err.message
+      @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: " + msg
+      @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: " + msg
+    }
+    defer client.close()
+    let result = client.query(
+      "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data",
+      params=[@pg.text("你好"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff")],
+    )
+    let row = result.rows[0]
+    let name = match row[0].as_text() { Some(s) => s; None => "" }
+    "name=" + name + "|columns=" + result.column_names().join(",")
+  })
+}
+```
+
+支持错误捕获 `PgClientError` 分支：`PgServerError(PgError)` 包含 SQLSTATE、detail、hint、constraint、table、column；`query` 参数使用 Extended Query，避免 SQL 注入；`begin` / `commit` / `rollback` 控制事务。
+
+### Valkey（RESP3）示例
+
+```moonbit
+let conn = @valkey.connect(host, port=6379, password=Some("secret"), timeout_ms=3000) catch {
+  @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
+}
+defer conn.close()
+let _ = @valkey.set(conn, "user:1", "hello", ex=Some(60L))
+let value = @valkey.get(conn, "user:1")
+let _ = @valkey.hset(conn, "user:1:profile", [("name", "moon"), ("lang", "zh")])
+let profile = @valkey.hgetall(conn, "user:1:profile")
+let replies = @valkey.pipeline(conn, [
+  @valkey.args_incr("counter"),
+  @valkey.args_get("user:1"),
+])
+let tx = @valkey.transaction(conn, [
+  @valkey.args_set("tx:key", "a"),
+  @valkey.args_append("tx:key", "b"),
+  @valkey.args_get("tx:key"),
+])
+```
+
+常用命令封装在 `@valkey` 包中：`get`/`get_bytes`、`set`/`set_bytes`、`setnx`、`del`、`exists`、`expire`/`ttl`、`incr`/`incr_by`/`decr`、`mget`/`mset`、`hget`/`hset`/`hgetall`/`hdel`、`lpush`/`rpush`/`lpop`/`rpop`/`lrange`、`sadd`/`srem`/`smembers`/`sismember`、`zadd`/`zrem`/`zrange`/`zrange_with_scores`/`zscore`、`scan`/`scan_all`/`hscan`/`sscan`。Pipeline 友好的命令构造器由 `tool/gen_valkey.mjs` 根据 `tool/valkey_commands.json` 生成到 `src/valkey/cmd_generated.mbt`。
+
+### 缓存与数据库联动
+
+`src/demo/cache_demo.mbt` 在同一个 MoonBit 异步流程中先查 Valkey，未命中再连接 PostgreSQL 查询 `SELECT $1::text`，最后写入 Valkey 缓存 300 秒。对应演示路由：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/pg?host=127.0.0.1&port=5432&database=demo&user=demo&password=...&tls=0` | PostgreSQL 参数化查询、类型往返、事务与错误解析；`tls=0/1/2` 对应 off/starttls/on |
+| `GET` | `/valkey?host=127.0.0.1&port=6379&key=...` | Valkey KV 命令演示（别名 `/valkey-kv`） |
+| `GET` | `/valkey-ping?...` | `HELLO 3` 握手后 `PING` |
+| `GET` | `/valkey-collections?...` | Hash/List/Set/ZSet/SCAN 演示 |
+| `GET` | `/valkey-pipeline?...` | Pipeline 与 MULTI/EXEC/DISCARD |
+| `GET` | `/cache?key=...&redis_host=...&redis_port=...&pg_host=...&pg_port=...&database=...&user=...&password=...` | Cache-Aside 演示，首次 `hit=false|source=pg`，二次 `hit=true|source=valkey` |
+
+### 代码生成与测试
+
+```sh
+bun tool/gen_valkey.mjs            # 生成 src/valkey/cmd_generated.mbt
+bun tool/gen_pg_types.mjs          # 生成 src/pg/type_generated.mbt
+bun tool/gen_valkey.mjs --check    # 检查生成文件是否同步
+```
+
+`./test.js` 现在包含构建、wasm 静态 imports 检查、46 项 MoonBit 单元测试、字节桥测试、生成文件漂移检查、workerd 基线路由测试，以及自动探测本地 Valkey / PostgreSQL 后运行的集成测试（未启动服务时明确标记 skipped）。集成测试可用环境变量配置：`VALKEY_HOST`、`VALKEY_PORT`（默认 `127.0.0.1:22100`）、`PG_HOST`、`PG_PORT`（默认 `127.0.0.1:25432`）、`PG_DATABASE`、`PG_USER`、`PG_PASSWORD`。
+
+本地测试服务示例：
+
+```sh
+redis-server --port 22100 --save '' --appendonly no --daemonize yes
+
+docker run -d --name mooncf-pg -p 127.0.0.1:25432:5432 \
+  -e POSTGRES_USER=demo -e POSTGRES_PASSWORD=local-secret -e POSTGRES_DB=demo \
+  -e POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256' postgres:19
+```
+
+当前完整演示 wasm 经 `moon-wasm-opt` 优化后约 136.7 KB（Brotli 48.4 KB），包含 PostgreSQL、SCRAM、MD5、RESP3、Valkey 命令与全部演示路由。
+
+本地回环实测（2026-12-17，workerd 2026-12-16、Redis 8.10.2、PostgreSQL 19.0，取 5 次中位数附近）：
+
+| 场景 | 端到端耗时（含 workerd 调度） |
+| --- | --- |
+| `/valkey-ping`（TCP 连接 + `HELLO 3` + `PING`） | 约 1.1 ms |
+| `/pg`（StartTLS + SCRAM + 参数化查询 + 临时表事务/回滚/错误解析） | 约 2.5 ms |
+| `/cache` 命中（Valkey 读取） | 约 1.0 ms |
+
+这些数字仅用于本地回归对比，实际延迟取决于到数据库的网络距离与 TLS 握手。
+
+线上部署由 `./dist.js` 上传 `index.js`、`wasm.js`、`bytes.js`、`socket.js`、`crypto.js` 与 `mooncf.wasm`，并启用 `wasm_esm_integration_builtins` 兼容性标志；`/pg`、`/valkey`、`/cache` 的连接参数通过查询参数传入，无需额外绑定。
 
 ## 六、参考资料
 
