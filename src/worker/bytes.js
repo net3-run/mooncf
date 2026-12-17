@@ -6,9 +6,6 @@ const CHUNK_SIZE = 0x8000,
   MAX_BYTE = 0xff;
 
 export const charsToBytes = (chars) => {
-    if (chars?.constructor !== String) {
-      throw new TypeError("expected binary string");
-    }
     const length = chars.length,
       out = new Uint8Array(length);
     for (let i = 0; i < length; ++i) {
@@ -21,13 +18,12 @@ export const charsToBytes = (chars) => {
     return out;
   },
   bytesToChars = (bytes) => {
-    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),
-      length = view.length;
+    const length = bytes.length;
     if (length === 0) return "";
     const part_li = [];
     for (let offset = 0; offset < length; offset += CHUNK_SIZE) {
       const end = Math.min(offset + CHUNK_SIZE, length);
-      part_li.push(String.fromCharCode.apply(null, view.subarray(offset, end)));
+      part_li.push(String.fromCharCode.apply(null, bytes.subarray(offset, end)));
     }
     return part_li.length === 1 ? part_li[0] : part_li.join("");
   }

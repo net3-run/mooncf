@@ -19,6 +19,7 @@ logs/
 
 # docs, i18n, tests and local scripts
 i18n/
+i18n.nt
 issue/
 doc/
 skill/

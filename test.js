@@ -38,7 +38,7 @@ const PASS = 0,
         output = result.stdout + result.stderr;
       assert(result.exit_code === 0, output.slice(-TAIL_CHARS));
       const summary = output.split("\n").find((line) => match_re.test(line));
-      record(name, PASS, summary?.trim() ?? "");
+      record(name, PASS, (summary || "").trim());
     } catch (error) {
       record(name, FAIL, errorMessage(error));
     }

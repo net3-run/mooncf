@@ -14,7 +14,8 @@ const ROOT = import.meta.dirname,
     for (let i = 0; i < argv.length; ++i) {
       const arg = argv[i];
       if (arg === "--org") {
-        org = argv[++i] ?? "";
+        org = argv[++i];
+        if (!org) throw new Error("--org requires a value");
       } else if (arg === "--no-work") {
         no_work = true;
       } else if (arg === "-h" || arg === "--help") {
@@ -26,8 +27,8 @@ const ROOT = import.meta.dirname,
         pos_li.push(arg);
       }
     }
-    const name = pos_li[0] ?? "",
-      description = pos_li[1] ?? "MoonBit wasm-gc library package " + name;
+    const name = pos_li[0] || "",
+      description = pos_li[1] || "MoonBit wasm-gc library package " + name;
     if (!NAME_RE.test(name)) {
       throw new Error("invalid package name '" + name + "', must match " + NAME_RE);
     }
@@ -36,18 +37,20 @@ const ROOT = import.meta.dirname,
   readRootMeta = () => {
     const mod_text = readFileSync(join(ROOT, "moon.mod"), "utf8"),
       name_match = mod_text.match(/^name\s*=\s*"([^"]+)"/m),
-      repo_match = mod_text.match(/^repository\s*=\s*"([^"]+)"/m),
-      default_org = (name_match?.[1] ?? "3tieto/mooncf").split("/")[0],
-      repository = repo_match?.[1] ?? "https://github.com/net3-run/mooncf",
-      mdt_li = readFileSync(join(ROOT, "README.mdt"), "utf8").split("\n"),
-      badge_line = mdt_li[0] ?? "",
-      lang_bar_line = mdt_li[2] ?? "";
-    return { default_org, repository, badge_line, lang_bar_line };
+      repo_match = mod_text.match(/^repository\s*=\s*"([^"]+)"/m);
+    if (!name_match) throw new Error("moon.mod missing name");
+    if (!repo_match) throw new Error("moon.mod missing repository");
+    const mdt_li = readFileSync(join(ROOT, "README.mdt"), "utf8").split("\n");
+    return {
+      default_org: name_match[1].split("/")[0],
+      repository: repo_match[1],
+      badge_line: mdt_li[0],
+      lang_bar_line: mdt_li[2],
+    };
   },
   buildPkgBadges = (badge_line, name) =>
     badge_line
-      .replaceAll("https://atomgit.com/net3/mooncf)", "https://atomgit.com/net3/mooncf/tree/main/" + name + ")")
-      .replaceAll("https://github.com/net3-run/mooncf)", "https://github.com/net3-run/mooncf/tree/main/" + name + ")"),
+      .replaceAll(/(https:\/\/(?:atomgit\.com|github\.com)\/[^)]+)\)/g, "$1/tree/main/" + name + ")"),
   buildLangBar = (lang_bar_line, name) =>
     lang_bar_line.replaceAll("/blob/main/i18n/", "/blob/main/" + name + "/i18n/"),
   renderTemplate = (rel_path, vars) => {

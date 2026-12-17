@@ -4483,7 +4483,7 @@ _wbjqLS4omX8gkOYXfOYLA [Αποθετήριο ανοιχτού κώδικα το�
 vhl05MzZPZOuoo76j6LROg [Έγγραφο Cloudflare Workers: TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
 jjwv0IG3jgLHHuNY3VhM6w [Έγγραφο Cloudflare Workers: Σημαίες συμβατότητας](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
 3in7goloSO7soSPgEbaZDg [Διαδικτυακή διεύθυνση επίδειξης του mooncf](https://mooncf-app.5kk.workers.dev/)
-$zOrQOuxpMi7zYMpoyZQXdQ
+$sWBlf1NHdWwzS-f1Dw2DHw
 3YyOtSM_c7kzx48L9kxvug # mooncf
 uRlX5aUS-81FIaWbUXs1dw 面向 Cloudflare Workers / `workerd` 的 MoonBit `wasm-gc` 工具集与演示工程。仓库按 MoonBit 工作区组织，拆分为可独立发布、按需依赖的模块：
 s23QwS-kfwMDQUmUqYp5qA **`cfcore`**（`3tieto/cfcore`）：公共底层模块——`rt` 最小异步运行时、`socket`（`cloudflare:sockets` 二进制传输与 JSPI 桥）、`codec`（base64/hex）、`crypto`（SHA-256/HMAC/PBKDF2/MD5 与 WebCrypto 桥）。
@@ -4815,7 +4815,7 @@ FEvfV4Uxc1A8mZ4RNxTNNQ | `./dist.js` | 发布到 Cloudflare 并跑线上验证 |
 JxMiRnl3C_jcYaWk5lQ5Hg | `CF_TEST_TCP=1 ./dist.js` | 发布并强制运行线上 TCP 校验 |
 teKdFpBWo2cI4ufxgBZMFQ # 五、PostgreSQL 与 Valkey 客户端库
 v8ivVSOzwPLoipphJcnzEw # 包结构与依赖方式
-XrSm9lyxMlrl0Ynk8EtXMQ 工作区按功能拆分并分别发布到 mooncakes（独立模块版本 `0.1.0`）：
+DW1o7rHM2Ag4F6DnlfPI9A 工作区按功能拆分并分别发布到 mooncakes（独立模块版本 `0.2.0`）：
 IvYB-8GN3Em4pXgppeN0-w ```sh
 C_qJ4fa95vbAvZW3RCK08Q moon add 3tieto/cfpg   # PostgreSQL 客户端
 DUDuH8EqGUfea8-rQQEoPg moon add 3tieto/cfvk   # Valkey RESP3 客户端
@@ -4834,7 +4834,7 @@ j9puHgaNvpb1sY_XsgqlVw ```
 1XoIvgEl37__kXL7DJs-7A `cfpg`：https://mooncakes.io/docs/3tieto/cfpg
 TrUmCA9E4gX3d4lv72EuDQ `cfvk`：https://mooncakes.io/docs/3tieto/cfvk
 nyOtcI5MfJVtcgrS986-RA `cfcore`：https://mooncakes.io/docs/3tieto/cfcore
-CnsuO2kx7YLpL6-w61xUnA 演示模块 `mooncf`（0.2.0）：https://mooncakes.io/docs/3tieto/mooncf
+Zwvjnr9Z2qfXE5_9vLS8YQ 演示模块 `mooncf`（0.3.0）：https://mooncakes.io/docs/3tieto/mooncf
 In_pE_rnOGh7J1LSt77qbQ 演示 Worker：https://mooncf-app.5kk.workers.dev
 jJWnPV6cOqaHpDD1Ig7fIg | 模块 / 包 | 职责 |
 hq1bHr3ku6Hgi2rR4RGi1w | `3tieto/cfcore`（`rt`、`socket`、`codec`、`crypto`） | 可复用的公共底层：异步运行时、Cloudflare `sockets` 传输、base64/hex、SHA-256/HMAC/PBKDF2/MD5、随机数与 SASLprep |
@@ -4928,7 +4928,7 @@ jjwv0IG3jgLHHuNY3VhM6w [Cloudflare Workers 文档：Compatibility Flags](https:/
 3in7goloSO7soSPgEbaZDg [mooncf 线上演示地址](https://mooncf-app.5kk.workers.dev/)
 VSFYNOasxmPRI1onO-jymw # 七、许可证
 86rel5q6xp7J9auDcO2IBA MIT，见仓库根目录 `LICENSE`。
-@README.md/en/zOrQOuxpMi7zYMpoyZQXdQ
+@README.md/en/sWBlf1NHdWwzS-f1Dw2DHw
 3YyOtSM_c7kzx48L9kxvug # mooncf
 uRlX5aUS-81FIaWbUXs1dw A MoonBit `wasm-gc` toolkit and demo project for Cloudflare Workers / `workerd`. The repository is organized as a MoonBit workspace, split into independently publishable, on-demand dependency modules:
 s23QwS-kfwMDQUmUqYp5qA **`cfcore`** (`3tieto/cfcore`): Common low-level module — `rt` minimal async runtime, `socket` (`cloudflare:sockets` binary transport and JSPI bridge), `codec` (base64/hex), `crypto` (SHA-256/HMAC/PBKDF2/MD5 and WebCrypto bridge).
@@ -5260,7 +5260,7 @@ FEvfV4Uxc1A8mZ4RNxTNNQ | `./dist.js` | Deploy to Cloudflare and run online valid
 JxMiRnl3C_jcYaWk5lQ5Hg | `CF_TEST_TCP=1 ./dist.js` | Deploy and force the online TCP validation to run |
 teKdFpBWo2cI4ufxgBZMFQ # 5. PostgreSQL and Valkey Client Libraries
 v8ivVSOzwPLoipphJcnzEw # Package Structure and Dependency Model
-XrSm9lyxMlrl0Ynk8EtXMQ The workspace is split by functionality, with each module published separately to mooncakes (independent module version `0.1.0`):
+DW1o7rHM2Ag4F6DnlfPI9A The workspace is split by feature and published individually to mooncakes (standalone module version `0.2.0`):
 IvYB-8GN3Em4pXgppeN0-w ```sh
 C_qJ4fa95vbAvZW3RCK08Q moon add 3tieto/cfpg   # PostgreSQL client
 DUDuH8EqGUfea8-rQQEoPg moon add 3tieto/cfvk   # Valkey RESP3 client
@@ -5279,7 +5279,7 @@ j9puHgaNvpb1sY_XsgqlVw ```
 1XoIvgEl37__kXL7DJs-7A `cfpg`: https://mooncakes.io/docs/3tieto/cfpg
 TrUmCA9E4gX3d4lv72EuDQ `cfvk`: https://mooncakes.io/docs/3tieto/cfvk
 nyOtcI5MfJVtcgrS986-RA `cfcore`: https://mooncakes.io/docs/3tieto/cfcore
-CnsuO2kx7YLpL6-w61xUnA Demo module `mooncf` (0.2.0): https://mooncakes.io/docs/3tieto/mooncf
+Zwvjnr9Z2qfXE5_9vLS8YQ Demo module `mooncf` (0.3.0): https://mooncakes.io/docs/3tieto/mooncf
 In_pE_rnOGh7J1LSt77qbQ Demo Worker: https://mooncf-app.5kk.workers.dev
 jJWnPV6cOqaHpDD1Ig7fIg | Module / Package | Responsibility |
 hq1bHr3ku6Hgi2rR4RGi1w | `3tieto/cfcore` (`rt`, `socket`, `codec`, `crypto`) | Reusable shared foundation: async runtime, Cloudflare `sockets` transport, base64/hex, SHA-256/HMAC/PBKDF2/MD5, random numbers, and SASLprep |

@@ -470,12 +470,12 @@ Live deployment is handled by `./dist.js` and `lib/cloudflare.js` calling the Cl
 
 ```js
 // conf/cf/PG.js
-export const PG_HOST = 'example.neon.tech'
-export const PG_PORT = '5432'
-export const PG_DB = 'neondb'
-export const PG_USER = 'neondb_owner'
-export const PG_PASS = 'replace-with-password'
-export const PG_TLS = 'direct' // off | starttls | on/direct
+export const PG_HOST = 'example.neon.tech',
+  PG_PORT = '5432',
+  PG_DB = 'neondb',
+  PG_USER = 'neondb_owner',
+  PG_PASS = 'replace-with-password',
+  PG_TLS = 'direct'; // off | starttls | on/direct
 ```
 
 - `CF.js` exports `CF_NAME = 'mooncf-app'`; `VALKEY.js` exports `VALKEY_HOST/PORT/USER/PASS/TLS`. `conf.example/` provides placeholder files with the same names.
@@ -504,7 +504,7 @@ After running `./dist.js`, the script recompiles and optimizes the `.wasm`, uplo
 
 ### Package Structure and Dependency Model
 
-The workspace is split by functionality, with each module published separately to mooncakes (independent module version `0.1.0`):
+The workspace is split by feature and published individually to mooncakes (standalone module version `0.2.0`):
 
 ```sh
 moon add 3tieto/cfpg   # PostgreSQL client
@@ -528,7 +528,7 @@ import {
 - `cfpg`: https://mooncakes.io/docs/3tieto/cfpg
 - `cfvk`: https://mooncakes.io/docs/3tieto/cfvk
 - `cfcore`: https://mooncakes.io/docs/3tieto/cfcore
-- Demo module `mooncf` (0.2.0): https://mooncakes.io/docs/3tieto/mooncf
+- Demo module `mooncf` (0.3.0): https://mooncakes.io/docs/3tieto/mooncf
 - Demo Worker: https://mooncf-app.5kk.workers.dev
 
 | Module / Package | Responsibility |

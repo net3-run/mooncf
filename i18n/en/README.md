@@ -473,7 +473,7 @@ After running `./dist.js`, the script recompiles and optimizes the `.wasm`, uplo
 
 ### Package Structure and Dependency Model
 
-The workspace is split by functionality, with each module published separately to mooncakes (independent module version `0.1.0`):
+The workspace is split by feature and published individually to mooncakes (standalone module version `0.2.0`):
 
 ```sh
 moon add 3tieto/cfpg   # PostgreSQL client
@@ -497,7 +497,7 @@ import {
 - `cfpg`: https://mooncakes.io/docs/3tieto/cfpg
 - `cfvk`: https://mooncakes.io/docs/3tieto/cfvk
 - `cfcore`: https://mooncakes.io/docs/3tieto/cfcore
-- Demo module `mooncf` (0.2.0): https://mooncakes.io/docs/3tieto/mooncf
+- Demo module `mooncf` (0.3.0): https://mooncakes.io/docs/3tieto/mooncf
 - Demo Worker: https://mooncf-app.5kk.workers.dev
 
 | Module / Package | Responsibility |

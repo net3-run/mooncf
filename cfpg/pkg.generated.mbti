@@ -84,8 +84,6 @@ pub fn describe_portal(name? : String) -> Bytes
 
 pub fn encode_extended(String, Array[PgParam]) -> Bytes
 
-pub fn encode_extended_simple(String) -> Bytes
-
 pub fn encode_frame(Byte, BytesView) -> Bytes
 
 pub fn execute(portal? : String, max_rows? : Int32) -> Bytes

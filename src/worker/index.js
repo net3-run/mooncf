@@ -11,19 +11,15 @@ const STATUS_OK = 200,
   TLS_ON = 1,
   TLS_STARTTLS = 2,
   json = (data, status = STATUS_OK) => Response.json(data, { status }),
-  envText = (env, name, fallback = "") => {
-    const value = env?.[name];
-    return value === undefined || value === null || value === "" ? fallback : String(value);
-  },
-  parseTlsMode = (value, fallback = TLS_OFF) => {
-    if (value === undefined || value === null || value === "") return fallback;
-    const mode = String(value).trim().toLowerCase();
-    if (mode === "on" || mode === "direct" || mode === "true" || mode === "1") return TLS_ON;
-    if (mode === "starttls" || mode === "2") return TLS_STARTTLS;
+  envText = (env, name, fallback = "") => env[name] || fallback,
+  parseTlsMode = (value) => {
+    const mode = value.trim().toLowerCase();
+    if (mode === "on" || mode === "direct") return TLS_ON;
+    if (mode === "starttls") return TLS_STARTTLS;
     return TLS_OFF;
   },
   infoField = (text, names) => {
-    for (const line of String(text).split(/\r?\n/)) {
+    for (const line of text.split(/\r?\n/)) {
       const sep = line.indexOf(":");
       if (sep <= 0) continue;
       const key = line.slice(0, sep);
@@ -31,7 +27,7 @@ const STATUS_OK = 200,
     }
     return "";
   },
-  errorOf = (text, prefix) => (String(text).startsWith(prefix) ? String(text) : null),
+  errorOf = (text, prefix) => (text.startsWith(prefix) ? text : null),
   timed = async (fn) => {
     const started = performance.now(),
       output = await fn();
@@ -43,14 +39,14 @@ const STATUS_OK = 200,
     database: envText(env, "PG_DB", "demo"),
     user: envText(env, "PG_USER", "demo"),
     password: envText(env, "PG_PASS", "local-secret"),
-    tls_mode: parseTlsMode(env?.PG_TLS, TLS_OFF),
+    tls_mode: parseTlsMode(envText(env, "PG_TLS", "off")),
   }),
   valkeyConf = (env) => ({
     host: envText(env, "VALKEY_HOST", DEFAULT_HOST),
     port: Number(envText(env, "VALKEY_PORT", DEFAULT_VALKEY_PORT)),
     username: envText(env, "VALKEY_USER", ""),
     password: envText(env, "VALKEY_PASS", ""),
-    tls_mode: parseTlsMode(env?.VALKEY_TLS, TLS_OFF),
+    tls_mode: parseTlsMode(envText(env, "VALKEY_TLS", "off")),
   });
 
 const route = async (request, env, url) => {
@@ -115,7 +111,7 @@ export default {
     try {
       return await route(request, env, url);
     } catch (error) {
-      return json({ error: String(error?.stack ?? error) }, STATUS_SERVER_ERROR);
+      return json({ error: error.stack }, STATUS_SERVER_ERROR);
     }
   },
 };

@@ -1,6 +1,6 @@
 name = "3tieto/cfpg"
 
-version = "0.1.0"
+version = "0.2.0"
 
 readme = "README.md"
 
@@ -13,5 +13,5 @@ description = "PostgreSQL Wire Protocol v3 client for Cloudflare Workers in Moon
 preferred_target = "wasm-gc"
 
 import {
-  "3tieto/cfcore@0.1.0",
+  "3tieto/cfcore@0.2.0",
 }

@@ -46,9 +46,16 @@ const initExports = () => {
   };
 };
 
-export const loadExports = () => (exports_cache ??= initExports()),
-  wasmMeta = () =>
-    (meta_cache ??= {
-      import_li: WebAssembly.Module.imports(WASM_MODULE),
-      export_li: WebAssembly.Module.exports(WASM_MODULE),
-    });
+export const loadExports = () => {
+    if (!exports_cache) exports_cache = initExports();
+    return exports_cache;
+  },
+  wasmMeta = () => {
+    if (!meta_cache) {
+      meta_cache = {
+        import_li: WebAssembly.Module.imports(WASM_MODULE),
+        export_li: WebAssembly.Module.exports(WASM_MODULE),
+      };
+    }
+    return meta_cache;
+  };

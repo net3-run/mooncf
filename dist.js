@@ -7,7 +7,7 @@ import { cloudflare } from "./lib/cloudflare.js";
 import { envBindings, loadStageEnv, loadWorkerName } from "./lib/conf.js";
 import { ROOT } from "./lib/workerd.js";
 
-const APP_NAME = process.env.CF_WORKER_NAME ?? (await loadWorkerName("cf")),
+const APP_NAME = process.env.CF_WORKER_NAME || (await loadWorkerName("cf")),
   WORKER_FILE_LI = ["index.js", "wasm.js", "bytes.js", "socket.js", "crypto.js"],
   READY_ATTEMPTS = 30,
   READY_DELAY_MS = 1000,

@@ -52,11 +52,6 @@ pub fn CfTransport::connect(
 }
 
 ///|
-pub fn CfTransport::handle(self : CfTransport) -> Handle {
-  self.handle
-}
-
-///|
 pub impl Transport for CfTransport with fn write(self, data) {
   if self.closed {
     raise SocketError("socket closed")

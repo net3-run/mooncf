@@ -21,8 +21,3 @@ pub fn latin1_to_bytes(str : StringView) -> Bytes {
     code.to_byte()
   })
 }
-
-///|
-pub fn latin1_to_bytes_view(str : StringView) -> Bytes {
-  latin1_to_bytes(str)
-}

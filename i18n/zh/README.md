@@ -473,7 +473,7 @@ export const CF_ID = "Cloudflare Account ID",
 
 ### 包结构与依赖方式
 
-工作区按功能拆分并分别发布到 mooncakes（独立模块版本 `0.1.0`）：
+工作区按功能拆分并分别发布到 mooncakes（独立模块版本 `0.2.0`）：
 
 ```sh
 moon add 3tieto/cfpg   # PostgreSQL 客户端
@@ -497,7 +497,7 @@ import {
 - `cfpg`：https://mooncakes.io/docs/3tieto/cfpg
 - `cfvk`：https://mooncakes.io/docs/3tieto/cfvk
 - `cfcore`：https://mooncakes.io/docs/3tieto/cfcore
-- 演示模块 `mooncf`（0.2.0）：https://mooncakes.io/docs/3tieto/mooncf
+- 演示模块 `mooncf`（0.3.0）：https://mooncakes.io/docs/3tieto/mooncf
 - 演示 Worker：https://mooncf-app.5kk.workers.dev
 
 | 模块 / 包 | 职责 |

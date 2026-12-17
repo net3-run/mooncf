@@ -12,7 +12,7 @@ const HASH_ALGO = "SHA-256",
     crypto.subtle.importKey("raw", charsToBytes(chars), algo, false, usage_li);
 
 export const cryptoRandom = (length) => {
-    const bytes = new Uint8Array(Number(length));
+    const bytes = new Uint8Array(length);
     crypto.getRandomValues(bytes);
     return bytesToChars(bytes);
   },
@@ -28,7 +28,7 @@ export const cryptoRandom = (length) => {
           name: "PBKDF2",
           hash: HASH_ALGO,
           salt: charsToBytes(salt_chars),
-          iterations: Number(iterations),
+          iterations,
         },
         key,
         PBKDF2_BITS,
@@ -36,4 +36,4 @@ export const cryptoRandom = (length) => {
     return fromBuffer(bits);
   },
   cryptoNormalize = (text) =>
-    String(text).replaceAll(SPACE_RE, " ").replaceAll(STRIP_RE, "").normalize("NFKC");
+    text.replaceAll(SPACE_RE, " ").replaceAll(STRIP_RE, "").normalize("NFKC");

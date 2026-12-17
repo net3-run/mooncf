@@ -8,12 +8,11 @@ import { bytesToChars, charsToBytes } from "./bytes.js";
 const MAX_READ_BYTES = 16 * 1024 * 1024,
   MIN_PORT = 1,
   MAX_PORT = 65535,
-  TLS_OFF = 0,
   TLS_MODE_LI = ["off", "on", "starttls"],
   OK = 0,
   ERR = -1,
   failError = (handle, error) => {
-    handle.error = String(error?.message ?? error);
+    handle.error = error.message;
     return handle;
   },
   failCode = (handle, error) => {
@@ -21,7 +20,7 @@ const MAX_READ_BYTES = 16 * 1024 * 1024,
     return ERR;
   },
   withTimeout = async (promise, ms, label) => {
-    if (!ms || ms <= 0) return await promise;
+    if (ms <= 0) return await promise;
     let timer;
     try {
       return await Promise.race([
@@ -31,7 +30,7 @@ const MAX_READ_BYTES = 16 * 1024 * 1024,
         }),
       ]);
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
     }
   },
   serialize = (handle, key, fn) => {
@@ -53,8 +52,14 @@ const MAX_READ_BYTES = 16 * 1024 * 1024,
       stream.releaseLock();
     } catch {}
   },
-  ensureReader = (handle) => (handle.reader ??= handle.socket.readable.getReader()),
-  ensureWriter = (handle) => (handle.writer ??= handle.socket.writable.getWriter()),
+  ensureReader = (handle) => {
+    if (!handle.reader) handle.reader = handle.socket.readable.getReader();
+    return handle.reader;
+  },
+  ensureWriter = (handle) => {
+    if (!handle.writer) handle.writer = handle.socket.writable.getWriter();
+    return handle.writer;
+  },
   resetStreams = (handle) => {
     releaseStream(handle.reader);
     releaseStream(handle.writer);
@@ -67,7 +72,7 @@ export const socketConnect = async (host, port, mode, timeout_ms) => {
       host,
       port,
       mode,
-      timeout_ms: Number(timeout_ms) || 0,
+      timeout_ms,
       socket: undefined,
       reader: undefined,
       writer: undefined,
@@ -77,7 +82,7 @@ export const socketConnect = async (host, port, mode, timeout_ms) => {
       closed: false,
     };
     if (
-      host?.constructor !== String ||
+      host.constructor !== String ||
       !host.length ||
       !Number.isInteger(port) ||
       port < MIN_PORT ||
@@ -85,7 +90,7 @@ export const socketConnect = async (host, port, mode, timeout_ms) => {
     ) {
       return failError(handle, new Error("invalid socket address " + host + ":" + port));
     }
-    const secure_transport = TLS_MODE_LI[mode] ?? TLS_MODE_LI[TLS_OFF];
+    const secure_transport = TLS_MODE_LI[mode];
     try {
       handle.socket = connect({ hostname: host, port }, { secureTransport: secure_transport });
       await withTimeout(handle.socket.opened, handle.timeout_ms, "connect");
@@ -119,7 +124,7 @@ export const socketConnect = async (host, port, mode, timeout_ms) => {
             handle.error = "";
             return "";
           }
-          if (!value || value.byteLength === 0) continue;
+          if (value.byteLength === 0) continue;
           handle.error = "";
           const bytes =
             value.byteLength <= MAX_READ_BYTES ? value : value.subarray(0, MAX_READ_BYTES);
@@ -147,10 +152,10 @@ export const socketConnect = async (host, port, mode, timeout_ms) => {
     handle.closed = true;
     resetStreams(handle);
     try {
-      handle.socket?.close();
+      if (handle.socket) handle.socket.close();
     } catch {}
   },
   socketSetTimeout = (handle, timeout_ms) => {
-    handle.timeout_ms = Number(timeout_ms) || 0;
+    handle.timeout_ms = timeout_ms;
   },
-  socketError = (handle) => handle.error ?? "";
+  socketError = (handle) => handle.error;

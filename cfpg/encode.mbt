@@ -212,9 +212,3 @@ pub fn encode_extended(sql : String, params : Array[PgParam]) -> Bytes {
   buf.write_bytesview(sync())
   buf.to_bytes()
 }
-
-///|
-/// Parse + Bind + Describe + Execute + Sync for a simple query without args.
-pub fn encode_extended_simple(sql : String) -> Bytes {
-  encode_extended(sql, [])
-}

@@ -98,7 +98,7 @@ for (const command of command_li) {
   for (const token of command.args) {
     if (token?.constructor === String) {
       body_li.push("  args.push(text(" + JSON.stringify(token) + "))");
-    } else if (token && typeof token === "object" && token.p?.constructor === String) {
+    } else if (token?.constructor === Object && token.p?.constructor === String) {
       if (!param_li.includes(token.p)) param_li.push(token.p);
       body_li.push("  args.push(" + emitArg(token.kind, token.p) + ")");
     } else {
@@ -108,7 +108,7 @@ for (const command of command_li) {
   const fn_name = "args_" + camel(command.name);
   if (command.repeat) {
     const repeat = command.repeat;
-    if (!repeat || repeat.p?.constructor !== String || repeat.kind?.constructor !== String) {
+    if (repeat?.p?.constructor !== String || repeat.kind?.constructor !== String) {
       throw new Error("invalid repeat in " + command.name);
     }
     if (!param_li.includes(repeat.p)) param_li.push(repeat.p);
