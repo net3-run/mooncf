@@ -4,184 +4,121 @@
 
 # mooncf
 
-> 用 **MoonBit `wasm-gc`** 编写核心逻辑，在 **Cloudflare `workerd` / Workers** 上跑通 HTTP、零拷贝字符串、异步 `fetch` 与原生 TCP 连接——优化后体积仅 **4.0 KB**（Brotli 压缩后 **1.8 KB**）。
+MoonBit `wasm-gc` 与独立 `workerd` 的最小实践工程。当前已跑通 HTTP 路由、JS String Builtins 零拷贝字符串、JSPI 异步 `fetch` 与 `cloudflare:sockets` TCP 连接，优化后 `.wasm` 体积为 4.0 KB（Brotli 压缩后 1.8 KB）。
 
-这是一个面向实战的**最小端到端示例与工程脚手架**。仓库里没有复杂的框架黑盒，只有清晰可拆解的源码、构建管线、自动化测试与一键发布脚本。
+在此基线之上，项目下一步将基于 Cloudflare `connect()` 封装给 MoonBit `wasm-gc` 使用的 PostgreSQL（Wire Protocol v3）与 Redis（RESP2 / RESP3）原生连接库。
 
-无论你想把 MoonBit 带到边缘计算生产环境，还是想弄懂 **WasmGC**、**JS String Builtins** 与 **JSPI** 是如何协同工作的，都可以顺着这份教程一步一步走完。
+- [一、背景](#一背景)
+- [二、目标](#二目标)
+- [三、结构与工具链](#三结构与工具链)
+  - [调用关系](#调用关系)
+  - [目录清单](#目录清单)
+  - [工具链版本](#工具链版本)
+- [四、一步一步动手](#四一步一步动手)
+  - [第 1 步：先跑起来](#第-1-步先跑起来)
+  - [第 2 步：字符串零拷贝（JS String Builtins）](#第-2-步字符串零拷贝js-string-builtins)
+  - [第 3 步：异步 `fetch`（JSPI）](#第-3-步异步-fetchjspi)
+  - [第 4 步：原生 TCP（`cloudflare:sockets`）](#第-4-步原生-tcpcloudflaresockets)
+  - [第 5 步：体积优化（`moon-wasm-opt`）](#第-5-步体积优化moon-wasm-opt)
+  - [第 6 步：路由、测试与发布](#第-6-步路由测试与发布)
+- [五、下一步计划](#五下一步计划)
+- [六、参考资料](#六参考资料)
 
-## 目录
+## 一、背景
 
-- [阅读导览](#阅读导览)
-- [一、背景：为什么在边缘计算里引入 MoonBit？](#一背景为什么在边缘计算里引入-moonbit)
-- [二、项目目标与典型使用场景](#二项目目标与典型使用场景)
-  - [核心目标](#核心目标)
-  - [典型使用场景](#典型使用场景)
-- [三、先看全景：架构与目录导览](#三先看全景架构与目录导览)
-  - [请求流转全景图](#请求流转全景图)
-  - [四层目录导览](#四层目录导览)
-  - [验证通过的工具链版本](#验证通过的工具链版本)
-- [四、一步一步动手实战](#四一步一步动手实战)
-  - [第 1 步：1 分钟跑通本地验证（先看结果，再拆原理）](#第-1-步1-分钟跑通本地验证先看结果再拆原理)
-  - [第 2 步：零拷贝互传字符串（JS String Builtins）](#第-2-步零拷贝互传字符串js-string-builtins)
-  - [第 3 步：用同步代码调用异步 `fetch`（JSPI 原理与桥接）](#第-3-步用同步代码调用异步-fetchjspi-原理与桥接)
-  - [第 4 步：打通原生出站 TCP 连接（JSPI + `cloudflare:sockets`）](#第-4-步打通原生出站-tcp-连接jspi--cloudflaresockets)
-  - [第 5 步：把产物压到 4.0 KB / Brotli 1.8 KB（体积优化与避坑）](#第-5-步把产物压到-40-kb--brotli-18-kb体积优化与避坑)
-  - [第 6 步：HTTP 路由速查、自动化测试与一键部署](#第-6-步http-路由速查自动化测试与一键部署)
-- [五、常用命令速查表](#五常用命令速查表)
-- [六、演进路线：基于 `connect()` 的 PostgreSQL 与 Redis 连接库](#六演进路线基于-connect-的-postgresql-与-redis-连接库)
-- [七、参考资料与延伸阅读](#七参考资料与延伸阅读)
+Cloudflare Workers 及其开源运行时 `workerd` 运行在 V8 Isolates 上，对脚本包体大小和冷启动耗时有严格限制。在这样的环境下引入非 JavaScript 语言，过去主要卡在三件事上：
 
----
+- **运行时体积**：带垃圾回收的语言（例如 Go）通常要把运行时和 GC 一起打进 `.wasm`，体积往往达到数 MB；Rust 体积虽小，但业务逻辑中需要处理所有权与 `wasm-bindgen` 胶水。
+- **字符串编解码开销**：传统 Wasm 没有原生字符串类型，每次 JS 与 Wasm 互相传字符串都要在线性内存中做 UTF-8 / UTF-16 转换与内存拷贝。
+- **异步 I/O 适配**：边缘逻辑大量依赖 `fetch` 与网络连接，传统同步 Wasm 无法直接等待 JS `Promise`，改用 Asyncify 插桩又会放大产物体积。
 
-## 阅读导览
+MoonBit 与三项 WebAssembly 特性同时解决了这三类问题：
 
-- **想先看“为什么用这套技术栈”**：从 [一、背景](#一背景为什么在边缘计算里引入-moonbit) 和 [二、项目目标与典型使用场景](#二项目目标与典型使用场景) 开始。
-- **想先摸清代码结构**：直接跳到 [三、先看全景：架构与目录导览](#三先看全景架构与目录导览)。
-- **想立刻在本地跑起来**：前往 [四、一步一步动手实战](#四一步一步动手实战) 的第 1 步，1 分钟即可看到结果。
-- **想查命令、规划或扩展阅读**：文末附有 [五、常用命令速查表](#五常用命令速查表)、[六、演进路线：基于 `connect()` 的 PostgreSQL 与 Redis 连接库](#六演进路线基于-connect-的-postgresql-与-redis-连接库) 与 [七、参考资料与延伸阅读](#七参考资料与延伸阅读)。
+- **WasmGC**：对象布局与垃圾回收直接交给宿主 V8 引擎负责，不需要在 `.wasm` 中打包运行时。
+- **JS String Builtins**：通过 `wasm:js-string` 和 `wasm:js/string-constants`，让 MoonBit `String` 直接对应 V8 中的 JS 字符串对象，实现零拷贝传参和返回。
+- **JSPI（JavaScript Promise Integration）**：通过 `WebAssembly.Suspending` 和 `WebAssembly.promising`，由 V8 挂起和恢复 Wasm 调用栈，使 MoonBit 可以用普通同步写法调用宿主的异步 API。
 
----
+早期 `workerd` 在加载静态 `.wasm` 模块时没有传入 JS String Builtins 所需的编译选项，导致带有 `wasm:js-string` 的模块实例化失败。新版 `workerd`（本文验证版本 `workerd@1.20261216.1` / V8 `16.0.141.12`）新增了 `wasm_esm_integration_builtins` 兼容性标志，同时原生提供 JSPI，使这套组合可以在本地和线上完整运行。
 
-## 一、背景：为什么在边缘计算里引入 MoonBit？
+## 二、目标
 
-Cloudflare Workers 及其开源运行时 **`workerd`** 基于 Google V8 Isolates 构建。它们把代码部署到全球边缘节点，追求**毫秒级冷启动**与**极低内存占用**。
+1. 提供一个可直接拆解和复用的 MoonBit `wasm-gc` + `workerd` 最小工程模板。
+2. 验证 `JS String Builtins` 在 ASCII、中文与 Emoji 代理对上的零拷贝互通。
+3. 验证通过 JSPI 桥接异步 `fetch` 与 `cloudflare:sockets` 出站 TCP 连接。
+4. 给出 `moon-wasm-opt` 体积裁剪参数、本地自动化测试与 Cloudflare API 发布脚本，为后续封装 PostgreSQL / Redis 连接库打好基础。
 
-在这种环境里，运行时的每一个 KB 和每一次跨边界调用都很值钱。长期以来，开发者想用非 JavaScript 语言写边缘计算业务，通常会撞上三堵墙：
+## 三、结构与工具链
 
-1. **包体与运行时负担重**：带垃圾回收（GC）的传统语言（如 Go）往往需要把整套运行时和 GC 一起打进 `.wasm`，体积动辄数 MB；Rust 产物虽小，但在高频业务逻辑中需要处理所有权与 `wasm-bindgen` 胶水代码。
-2. **字符串跨边界拷贝开销大**：传统 WebAssembly 没有原生字符串类型。每次 JS 与 Wasm 交换字符串，都得在线性内存里做 UTF-8 / UTF-16 编解码与数据复制。
-3. **异步 I/O 难以直觉编写**：边缘函数几乎处处是异步 `fetch` 与网络请求。但传统同步 Wasm 无法直接等待 JS `Promise`，常见的 `Asyncify` 插桩方案又会让二进制体积明显膨胀。
+### 调用关系
 
-现在，**MoonBit** 与三项现代 WebAssembly 标准正好同时解开了这三把锁：
+```mermaid
+flowchart TD
+    Client["HTTP Client (curl / 浏览器)"] --> Index
 
-- **WasmGC（已纳入 WebAssembly 3.0 核心规范）**：把结构体、数组和垃圾回收直接交给宿主 V8 引擎托管，MoonBit 不需要自带运行时，产物天然轻巧。
-- **JS String Builtins（`wasm:js-string` 与 `wasm:js/string-constants`）**：让 MoonBit 的 `String` 在运行时直接等价于 V8 原生 JS 字符串，实现**零拷贝传递**。
-- **JSPI（JavaScript Promise Integration）**：通过 `WebAssembly.Suspending` 与 `WebAssembly.promising`，由 V8 原生挂起与恢复 Wasm 调用栈，让 MoonBit 用普通同步函数就能调用宿主异步 API。
+    subgraph Workerd["workerd (127.0.0.1:8787 / Cloudflare Workers)"]
+        Index["src/worker/index.js — HTTP 路由"]
+        WasmJS["src/worker/wasm.js — JSPI 包装 (promising / Suspending)"]
+        Wasm["mooncf.wasm — MoonBit wasm-gc (4.0 KB)"]
+        Upstream["src/worker/upstream.js — UPSTREAM Service Binding"]
+        TcpJS["src/worker/tcp.js — cloudflare:sockets"]
 
-> **为什么是现在？**
->
-> 过去 `workerd` 在加载静态 `.wasm` 模块时，默认不会传入 JS String Builtins 编译选项，导致带有 `wasm:js-string` 导入的模块实例化直接失败。
->
-> 随着新版本 `workerd`（本仓库验证版本 `workerd@1.20261216.1` / V8 `16.0.141.12`）引入 `wasm_esm_integration_builtins` 兼容性标志并原生支持 JSPI，**MoonBit `wasm-gc` 在 Cloudflare 边缘的完整链路终于彻底打通。**
+        Index -->|"调用导出函数"| WasmJS
+        WasmJS <-->|"零拷贝 String (JS String Builtins)"| Wasm
+        Wasm -.->|"env.fetch (JSPI 挂起/恢复)"| Upstream
+        Wasm -.->|"env.tcp (JSPI 挂起/恢复)"| TcpJS
+    end
 
----
-
-## 二、项目目标与典型使用场景
-
-### 核心目标
-
-`mooncf` 不追求大而全的框架包装，而是把最关键的底层能力做实、做透，达成四个清晰目标：
-
-1. **最小闭环模板**：提供一个结构简单、可直接复制改造的 MoonBit `wasm-gc` × `workerd` 工程起点。
-2. **零拷贝字符串验证**：验证 `JS String Builtins` 在英文、中文及 Emoji（UTF-16 代理对）场景下的正确性与零拷贝互通。
-3. **同步风格异步 I/O**：验证 `JSPI` 桥接 Cloudflare Service Binding `fetch` 与原生出站 TCP `connect()`。
-4. **工程化交付闭环**：提供 `moon-wasm-opt` 体积压缩、Wasm 导入静态检查、`workerd` 本地集成测试与 Cloudflare API 发布脚本。
-
-### 典型使用场景
-
-这套组合不仅是一个 Demo，还对应四类非常具体的边缘开发场景：
-
-1. **边缘文本处理与协议解析中间件**
-   借助 WasmGC 的低内存开销与零拷贝字符串，适合在边缘节点高速处理 Markdown 渲染、HTML 改写、Header/JWT 解析与敏感词过滤。
-2. **低冷启动 API 聚合与轻量网关**
-   通过 JSPI，可以在 MoonBit 里用顺序同步的代码逻辑依次或组合调用多个上游服务，无需在业务层手写复杂回调。
-3. **边缘原生 TCP / 数据库轻量客户端**
-   结合 `cloudflare:sockets` 的 `connect()` 与 JSPI，能直接用 MoonBit 编写 Redis、SMTP 或自定义二进制 TCP 协议的轻量客户端。
-4. **MoonBit 边缘项目工程脚手架**
-   新项目可直接复用本仓库的 `moon.pkg` 配置、`moon-wasm-opt` 优化参数、自动化测试框架以及零 Wrangler 依赖的 API 部署脚本。
-
----
-
-## 三、先看全景：架构与目录导览
-
-在动手敲命令之前，先花 30 秒看清整个请求是如何在宿主 JS 与 MoonBit Wasm 之间流转的。
-
-### 请求流转全景图
-
-```text
-HTTP Client (curl / 浏览器)
-  │
-  ▼
-workerd (127.0.0.1:8787 / Cloudflare Workers)
-  ├── src/worker/index.js ──▶ 路由分发 (/hello, /fetch, /tcp)
-  │
-  ├── src/worker/wasm.js  ──▶ JSPI 包装层 (promising / Suspending)
-  │     ▲
-  │     │ 零拷贝 String (JS String Builtins)
-  │     ▼
-  ├── _build/mooncf.wasm  ──▶ MoonBit wasm-gc 核心逻辑 (4.0 KB)
-  │
-  └── 宿主异步能力（由 V8 JSPI 挂起与恢复 Wasm 栈）
-        ├── env.fetch ──▶ UPSTREAM Service Binding (upstream.js)
-        └── env.tcp   ──▶ src/worker/tcp.js (cloudflare:sockets)
-                            │
-                            ▼ 出站 TCP (127.0.0.1:19999 / 公网)
-                      TCP Echo / 目标服务
+    TcpJS -->|"connect() 出站 TCP"| TcpSrv["TCP 服务 (127.0.0.1:19999 / 公网)"]
 ```
 
-> **一句话理解**
->
-> `index.js` 负责接 HTTP 请求，`wasm.js` 负责用 JSPI 搭桥，真正的业务逻辑（字符串处理、摘要拼接）都跑在 4.0 KB 的 `mooncf.wasm` 里。
+`index.js` 负责接收请求与分发路由，`wasm.js` 负责实例化 `.wasm` 并用 JSPI 桥接异步能力，字符串加工和结果拼装运行在 `_build/mooncf.wasm` 中。
 
-### 四层目录导览
+### 目录清单
 
-整个仓库按职责拆成四块，文件不多，每一层各司其职：
-
-**1. MoonBit 核心源码（`src/`）**
+**MoonBit 源码（`src/`）**
 
 - `src/moon.pkg`：根包配置，声明 `foreign_library` 类型与 `wasm-gc` 链接选项
-- `src/app.mbt`：统一导出给宿主的 4 个入口函数（`hello` / `analyze` / `fetch_summary` / `tcp_exchange`）
-- `src/text/`：`text.mbt` 与 `moon.pkg`，负责字符串拼接与 Unicode 分析
-- `src/fetch/`：`fetch.mbt` 与 `moon.pkg`，导入 `env.fetch` 并生成响应摘要
-- `src/tcp/`：`tcp.mbt` 与 `moon.pkg`，导入 `env.tcp` 并生成 TCP 响应摘要
+- `src/app.mbt`：导出 `hello` / `analyze` / `fetch_summary` / `tcp_exchange`
+- `src/text/`：`text.mbt` 与 `moon.pkg`，字符串拼接与 Unicode 分析
+- `src/fetch/`：`fetch.mbt` 与 `moon.pkg`，导入 `env.fetch` 并返回响应摘要
+- `src/tcp/`：`tcp.mbt` 与 `moon.pkg`，导入 `env.tcp` 并返回 TCP 响应摘要
 
-**2. Worker 宿主运行时胶水（`src/worker/`）**
+**Worker 宿主层（`src/worker/`）**
 
-- `src/worker/index.js`：`workerd` 入口文件与 HTTP 路由分发
-- `src/worker/wasm.js`：实例化 `mooncf.wasm`，用 JSPI 包装 `fetch` 与 `tcp`
-- `src/worker/tcp.js`：基于 `cloudflare:sockets` 的 `connect()` 读写封装
-- `src/worker/upstream.js`：模拟异步延迟的上游 Worker（用于验证 JSPI 挂起与恢复）
+- `src/worker/index.js`：`workerd` 入口与 HTTP 路由
+- `src/worker/wasm.js`：实例化 wasm，并用 JSPI 包装 `fetch` / `tcp`
+- `src/worker/tcp.js`：`cloudflare:sockets` `connect()` 读写实现
+- `src/worker/upstream.js`：带 `scheduler.wait()` 延迟的上游 Worker
 
-**3. 项目与运行时配置**
+**配置与脚本（根目录与 `lib/`）**
 
-- `workerd.capnp`：本地独立 `workerd` 配置文件（网络权限、Service Binding、兼容性标志）
-- `moon.mod`：MoonBit 模块清单
-- `package.json`：Bun 依赖与快捷脚本定义
+- `workerd.capnp`：本地独立 `workerd` 配置
+- `moon.mod`、`package.json`：MoonBit 模块与 Bun 依赖清单
+- `build.js` / `lib/build.js`：编译 MoonBit、`moon-wasm-opt` 压缩与 Brotli 体积统计
+- `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`：静态 imports 检查与 `workerd` 集成测试
+- `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`：启动本地 `workerd` 与 TCP echo 服务
+- `dist.js` / `lib/cloudflare.js`：通过 Cloudflare API 上传 Worker 并做线上验证
 
-**4. 构建、测试与发布脚手架（`lib/` 与根目录脚本）**
+### 工具链版本
 
-- `build.js` / `lib/build.js`：调用 `moon build` 与 `moon-wasm-opt` 压缩体积，统计 Brotli 大小
-- `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`：静态检查 imports，并拉起本地 `workerd` 与 TCP echo 服务跑完 12 项测试
-- `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`：一键启动本地 `workerd`（`127.0.0.1:8787`）与 TCP echo 服务（`127.0.0.1:19999`）
-- `dist.js` / `lib/cloudflare.js`：读取 Token，调用 Cloudflare API 发布线上并跑冒烟验证
-
-### 验证通过的工具链版本
-
-| 工具 | 验证版本 |
+| 工具 | 版本 |
 | --- | --- |
 | MoonBit | `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` |
 | workerd | `workerd 2026-12-16` / `V8 16.0.141.12`（`workerd@1.20261216.1`） |
 | Bun | `1.4.5` |
 
----
+## 四、一步一步动手
 
-## 四、一步一步动手实战
+### 第 1 步：先跑起来
 
-接下来我们不空谈概念，分 **6 个小步**，从零跑通构建、测试、原理拆解到线上发布。
-
----
-
-### 第 1 步：1 分钟跑通本地验证（先看结果，再拆原理）
-
-先把依赖装好，并运行一次完整测试，确认你的本机工具链全部就绪。
+安装依赖后运行 `./test.js`，确认本机 MoonBit、Bun 与 `workerd` 均可正常协作：
 
 ```sh
 bun install
 ./test.js
 ```
 
-如果一切正常，你会看到类似下面的 **12 项全绿**输出：
+测试通过后输出如下：
 
 ```text
 PASSED moon-build-release-wasm-opt: 6.2 KB -> 4.0 KB (saved 2.2 KB, 35.9%), br=1.8 KB
@@ -200,55 +137,45 @@ PASSED http-method-not-allowed
 SUMMARY passed=12 failed=0 skipped=0
 ```
 
-这一个脚本帮我们做了三件事：编译并压缩 `.wasm`、静态检查 JS String Builtins 导入、启动独立 `workerd` 与本地 TCP 服务逐一打通所有路由。
-
-现在启动交互式本地开发环境，自己发几个请求感受一下：
+如需手动请求各个路由，可运行 `./dev.js` 启动本地服务。该脚本会同时监听 `127.0.0.1:8787`（HTTP）和 `127.0.0.1:19999`（TCP echo）：
 
 ```sh
 ./dev.js
 ```
 
-`./dev.js` 会在 `127.0.0.1:8787` 启动 `workerd`，并同时在 `127.0.0.1:19999` 拉起一个本地 TCP echo 服务。另开一个终端窗口，逐条执行下面的命令体验各个接口：
+随后可以用 `curl` 验证接口：
 
 ```sh
-# 1. 查看运行时信息、导出的 wasm 函数和 JSPI 支持状态
+# 运行时、导出函数与 JSPI 支持状态
 curl http://127.0.0.1:8787/
 
-# 2. 传入中文 URL 参数，观察 MoonBit 拼接问候语返回
+# 传入中文参数，返回问候字符串
 curl 'http://127.0.0.1:8787/hello?name=MoonBit%20%E4%BD%A0%E5%A5%BD'
 
-# 3. 传入混合 ASCII、中文与 Emoji 的文本，体验零拷贝字符串分析
+# 混合 ASCII、中文与 Emoji 的字符串分析
 curl 'http://127.0.0.1:8787/analyze?text=Hello%20%E4%B8%96%E7%95%8C%20%F0%9F%91%8B'
 
-# 4. POST 多行文本，验证请求体原样送入 MoonBit 再返回
+# POST 多行文本往返
 curl -X POST --data-binary 'line1
 你好 👋' http://127.0.0.1:8787/echo
 
-# 5. 触发 JSPI 异步 fetch（默认等待上游延迟 250ms 后返回）
+# 经 JSPI 异步请求上游延迟接口
 curl 'http://127.0.0.1:8787/fetch'
 
-# 6. 触发 JSPI + cloudflare:sockets 连接本地 19999 TCP echo 服务
+# 经 JSPI 与 connect() 请求本地 19999 端口 TCP echo 服务
 curl 'http://127.0.0.1:8787/tcp'
 
-# 7. 也可以直接用 TCP 协议向公网 example.com 发送原始 HTTP/1.0 请求
+# 经 TCP 向 example.com:80 发送原始 HTTP/1.0 请求
 curl 'http://127.0.0.1:8787/tcp?host=example.com&port=80&message=GET%20%2F%20HTTP%2F1.0%0D%0AHost%3A%20example.com%0D%0A%0D%0A'
 ```
 
-> **提示：不想本地配环境也能直接测**
->
-> 本项目已部署到线上演示地址：<https://mooncf-app.5kk.workers.dev/>，把上面 `curl` 命令里的 `http://127.0.0.1:8787` 换成线上地址即可直接体验（线上 TCP 说明见第 4 步）。
+仓库代码也已部署到 <https://mooncf-app.5kk.workers.dev/>，把上述命令中的 `http://127.0.0.1:8787` 替换为线上地址即可直接访问（线上 TCP 的限制见第 4 步）。
 
----
+### 第 2 步：字符串零拷贝（JS String Builtins）
 
-### 第 2 步：零拷贝互传字符串（JS String Builtins）
+没有 JS String Builtins 时，JS 与 Wasm 交换字符串需要经线性内存做编码转换与复制。开启该特性后，MoonBit 的 `String` 直接对应 V8 的原生 JS 字符串引用，函数传参、返回和字符串拼接都不再拷贝线性内存。
 
-在传统 Wasm 里，JS 想传一段 `"Hello 世界 👋"` 给 Wasm 函数，必须先在 JS 侧把文本编码成字节，写进 Wasm 线性内存，再把指针和长度传给 Wasm；返回时还要反向解码一遍。
-
-开启 **JS String Builtins** 之后，这个搬运过程就彻底消失了。MoonBit 的 `String` 在运行时就是 V8 里的原生 JS 字符串引用，函数入参、返回值、拼接和取长度都在直接操作同一个对象。
-
-#### 2.1 在 MoonBit 侧开启编译开关
-
-打开根包配置文件 `src/moon.pkg`：
+根包配置文件 `src/moon.pkg` 如下：
 
 ```moonbit
 pkgtype(kind: "foreign_library")
@@ -269,35 +196,9 @@ options(
 )
 ```
 
-这里有三个关键配置：
+`foreign_library` 表示根包编译为供宿主调用的库模块。子包 `src/text/moon.pkg`、`src/fetch/moon.pkg` 与 `src/tcp/moon.pkg` 声明为 `pkgtype(kind: "library")`，并配置了相同的 `wasm-gc` 链接选项。
 
-- `pkgtype(kind: "foreign_library")`：告诉 MoonBit 把根包编译成供外部宿主调用的库模块，而不是自带 `main` 的独立程序。
-- `"use-js-builtin-string": true`：让编译器把字符串操作映射为 `wasm:js-string` 内建导入。
-- `"imported-string-constants": "wasm:js/string-constants"`：把代码里的字符串字面量抽成导入常量，与 `workerd` 约定的命名空间对齐。
-
-> **细节提醒**
->
-> 三个子包 `src/text/moon.pkg`、`src/fetch/moon.pkg` 与 `src/tcp/moon.pkg` 使用 `pkgtype(kind: "library")`，并且同样配置了相同的 `wasm-gc` 链接选项，保持整个工程一致。
-
-#### 2.2 导出函数与 Unicode 字符串处理
-
-在 `src/app.mbt` 中，用 `#export_name(...)` 把内部函数稳定暴露给 JavaScript：
-
-```moonbit
-///|
-#export_name("hello")
-pub fn hello(name : String) -> String {
-  @text.hello(name)
-}
-
-///|
-#export_name("analyze")
-pub fn analyze(text : String) -> String {
-  @text.analyze(text)
-}
-```
-
-而在 `src/text/text.mbt` 里，代码写起来完全符合直觉，没有任何指针或编解码胶水：
+`src/app.mbt` 使用 `#export_name(...)` 导出入口函数，`src/text/text.mbt` 直接使用标准字符串方法：
 
 ```moonbit
 ///|
@@ -328,30 +229,18 @@ pub fn analyze(text : String) -> String {
 }
 ```
 
-以输入 `"Hello 世界 👋"` 为例，`/analyze` 接口会返回：
+传入 `"Hello 世界 👋"` 时，`/analyze` 返回 `code_units=11|code_points=10|first=H|prefix=Hel|reversed=👋 界世 olleH`。Emoji `👋` 占 2 个 UTF-16 代码单元，因此 `length()` 为 `11`，按 Unicode 码点计数的 `char_length()` 为 `10`，`rev()` 也不会拆坏代理对。
 
-```text
-code_units=11|code_points=10|first=H|prefix=Hel|reversed=👋 界世 olleH
-```
-
-注意看两个长度的差别：Emoji `👋` 在 UTF-16 中占 **2 个代码单元**（代理对），所以 `text.length()` 返回 `11`；而按 Unicode 码点统计的 `text.char_length()` 返回 `10`，`text.rev()` 也能正确反转而不把 Emoji 劈成乱码。
-
-#### 2.3 在 `workerd` 侧开启兼容性标志
-
-光有 MoonBit 侧配置还不够，宿主运行时也必须识别这些特殊的命名空间。在 `workerd.capnp` 中，必须配置：
+宿主侧必须在 `workerd.capnp` 中打开兼容性标志：
 
 ```capnp
 compatibilityDate = "2026-12-01",
 compatibilityFlags = ["wasm_esm_integration_builtins"],
 ```
 
-> **踩坑提示：为什么没加这个标志会报错？**
->
-> 如果漏掉 `wasm_esm_integration_builtins`，`workerd` 会把 `wasm:js-string` 和 `wasm:js/string-constants` 当成普通 JS 模块导入去查找，结果在加载阶段直接实例化失败。
+若缺少该标志，`workerd` 会把 `wasm:js-string` 当成普通 import 查找，导致实例化失败。
 
-#### 2.4 静态解析 vs 运行时检查的区别
-
-用 `lib/wasm.js` 直接读取 `_build/mooncf.wasm` 字节码时，可以看到编译后的静态 imports 清单：
+用 `lib/wasm.js` 解析 `_build/mooncf.wasm` 可以看到全部静态 imports：
 
 ```text
 env.fetch
@@ -360,25 +249,13 @@ wasm:js-string: length, charCodeAt, concat, fromCodePoint, fromCharCodeArray
 wasm:js/string-constants: 18 个字符串常量 global
 ```
 
-但如果你请求本地服务的 `GET /`，会发现 `wasm_import_modules` 字段里**只显示 `["env"]`**。
+而在 `workerd` 运行时访问 `GET /`，`WebAssembly.Module.imports()` 只会返回 `env`，因为 builtins 和字符串常量已由 embedder 直接提供。
 
-这是因为 `wasm:js-string` 内建函数和字符串常量在 `workerd` 加载模块时，已经由 embedder（V8）直接提供并内联消化，不会暴露成需要业务 JS 手动传入的普通 `importObject` 属性。
+### 第 3 步：异步 `fetch`（JSPI）
 
----
+`moonbitlang/core/async` 目前没有 `wasm-gc` 事件循环实现，直接调用 `@async.sleep` 会报 `sleep() is unimplemented on WASM backend`。本项目采用 JSPI 接入异步 I/O：MoonBit 侧保持同步函数写法，等待期间由 V8 挂起和恢复 Wasm 调用栈。
 
-### 第 3 步：用同步代码调用异步 `fetch`（JSPI 原理与桥接）
-
-解决了字符串，下一个难题是异步网络请求。
-
-当前 MoonBit 的 `moonbitlang/core/async` 还没有在 `wasm-gc` 后端实现事件循环——如果直接调用 `@async.sleep`，运行时会报错 `sleep() is unimplemented on WASM backend`。
-
-**JSPI（JavaScript Promise Integration）** 提供了一个非常优雅的解法：MoonBit 代码照旧写同步函数，等到真正需要异步等待时，让 V8 把当前的 Wasm 调用栈“冻住”（挂起），把控制权还给 JS 事件循环；等宿主的 `Promise` 敲定后，再从断点处“解冻”继续执行。
-
-整个过程只需要三小段代码配合。
-
-#### 3.1 MoonBit 侧：同步声明宿主函数
-
-在 `src/fetch/fetch.mbt` 中，声明一个来自宿主 `env.fetch` 的外部函数，签名看起来完全是同步的：
+先在 `src/fetch/fetch.mbt` 中按同步签名声明宿主导入函数 `env.fetch`：
 
 ```moonbit
 ///|
@@ -393,9 +270,7 @@ pub fn summarize(path : String) -> String {
 }
 ```
 
-#### 3.2 Worker 侧：用 `Suspending` 和 `promising` 接住两侧边界
-
-打开 `src/worker/wasm.js`，记住一个口诀：**进 Wasm 用 `Suspending` 包装异步导入，出 Wasm 用 `promising` 包装导出入口**。
+接着在 `src/worker/wasm.js` 两侧做好 JSPI 包装：异步导入用 `WebAssembly.Suspending` 包装，异步入口用 `WebAssembly.promising` 导出为返回 `Promise` 的函数：
 
 ```js
 const imports = {
@@ -423,9 +298,7 @@ return {
 };
 ```
 
-#### 3.3 上游 Worker：构造真实异步延迟
-
-为了证明 JSPI 不是“假异步”，`src/worker/upstream.js` 里专门用 `scheduler.wait(ms)` 等待指定毫秒数后再返回响应：
+为了验证挂起与恢复过程，`src/worker/upstream.js` 使用 `await scheduler.wait(ms)` 构造真实的异步延迟：
 
 ```js
 export default {
@@ -444,25 +317,11 @@ export default {
 };
 ```
 
-#### 调用链如何一步步运转？
+请求 `/fetch?path=/delay?ms=300&text=...` 时，V8 通过 `fetchSummary` 进入 Wasm，调用 `host_fetch` 命中 `Suspending` 导入后挂起当前栈帧；待 `upstream.js` 响应返回，V8 恢复栈帧继续执行 `summarize` 并最终兑现 `Promise`。
 
-当你访问 `/fetch?path=/delay?ms=300&text=...` 时，幕后发生了这 5 件事：
+### 第 4 步：原生 TCP（`cloudflare:sockets`）
 
-1. `index.js` 调用 `await ex.fetchSummary(target)`（经 `WebAssembly.promising` 包装后返回 `Promise`）。
-2. V8 进入 `mooncf.wasm` 的 `fetch_summary`，接着调用 `@fetch.summarize(path)`。
-3. MoonBit 调用 `host_fetch(path)`，命中 `WebAssembly.Suspending` 包装的 `env.fetch`。
-4. `env.UPSTREAM.fetch(...)` 返回一个挂起中的 `Promise`；V8 挂起 Wasm 栈帧，等待 `upstream.js` 延迟 300ms。
-5. 上游响应返回文本后，V8 恢复 Wasm 栈帧，MoonBit 拿到 `body` 字符串，截取前 32 字符并拼接 `size=` 摘要，最终兑现外部 `Promise`。
-
----
-
-### 第 4 步：打通原生出站 TCP 连接（JSPI + `cloudflare:sockets`）
-
-既然 JSPI 能把任意 `async` 函数桥接给 MoonBit，那么除了 HTTP，我们自然也能把 Cloudflare Workers 的原生 TCP Socket 能力接进来。
-
-#### 4.1 MoonBit 侧：同步发起一次 TCP 问答
-
-`src/tcp/tcp.mbt` 的写法与 `fetch.mbt` 如出一辙：
+出站 TCP 复用同一套 JSPI 机制。`src/tcp/tcp.mbt` 声明 `host_tcp` 导入，并截取前 64 个字符返回摘要：
 
 ```moonbit
 ///|
@@ -477,51 +336,26 @@ pub fn exchange(host : String, port : Int32, request : String) -> String {
 }
 ```
 
-#### 4.2 Worker 侧：使用 `cloudflare:sockets` 的 `connect()`
-
-`src/worker/tcp.js` 负责真正的建连、发送与读取流数据，并在结束时安全关闭连接：
+`src/worker/tcp.js` 调用 Cloudflare Workers 的 `connect()` 建立连接并读写流数据，单次读取上限为 `MAX_BYTES = 65536`，结束时在 `finally` 中关闭 socket：
 
 ```js
 import { connect } from "cloudflare:sockets";
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const MAX_BYTES = 65536;
-
-export const tcpExchange = async (host, port, request) => {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error("invalid TCP port: " + port);
-  }
-  const socket = connect({ hostname: host, port }, { secureTransport: "off" });
-  try {
-    await socket.opened;
-    const writer = socket.writable.getWriter();
-    await writer.write(encoder.encode(request));
-
-    const reader = socket.readable.getReader();
-    const chunks = [];
-    let total = 0;
-    while (total < MAX_BYTES) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      chunks.push(value);
-      total += value.byteLength;
-    }
-    reader.releaseLock();
-    // 合并 Uint8Array 并解码为 UTF-8 字符串返回
-    ...
-  } finally {
-    socket.close();
-  }
-};
+const socket = connect({ hostname: host, port }, { secureTransport: "off" });
+try {
+  await socket.opened;
+  const writer = socket.writable.getWriter();
+  await writer.write(encoder.encode(request));
+  const reader = socket.readable.getReader();
+  ...
+} finally {
+  socket.close();
+}
 ```
 
-为了防止极端情况下未捕获的异常直接炸掉调用链，`src/worker/wasm.js` 在 `env.tcp` 外层做了 `try/catch`，一旦连接失败会优雅返回 `"TCP_ERROR: <错误信息>"` 给 MoonBit。
+`src/worker/wasm.js` 对 `tcpExchange` 加了 `try/catch`，遇到连接异常会向 MoonBit 返回 `"TCP_ERROR: <错误信息>"`。
 
-#### 4.3 本地网络权限与 Echo 测试服务
-
-为了让本地 `workerd` 既能连接本机回环地址，也能访问局域网和公网，`workerd.capnp` 中声明了 `internet` 网络服务：
+本地运行需要允许 `workerd` 访问本地回环与网络。`workerd.capnp` 配置了 `internet` 服务：
 
 ```capnp
 ( name = "internet",
@@ -531,30 +365,20 @@ export const tcpExchange = async (host, port, request) => {
 )
 ```
 
-配套的 `lib/tcp-server.js` 会使用 `Bun.listen` 在 `127.0.0.1:19999` 启动一个极简 TCP echo 服务：收到数据后直接回写 `"echo:" + payload` 并关闭连接。
+配套的 `lib/tcp-server.js` 监听 `127.0.0.1:19999`，收到数据后回写 `"echo:" + payload` 并关闭连接。本地独立 `workerd` 下 `/tcp` 测试全部通过；当前测试账号在 Cloudflare 线上执行 `connect()` 返回 `TCP_ERROR: proxy request failed`，因此 `./dist.js` 默认跳过线上 TCP 校验，可通过 `CF_TEST_TCP=1 ./dist.js` 强制运行。
 
-> **踩坑提示：本地 vs 线上的 TCP 差异**
->
-> 在本地独立 `workerd` 中，TCP 测试已稳定通过（包括连接本地 `127.0.0.1:19999` 与公网 `example.com:80`）。
->
-> 但在当前测试账号的 Cloudflare 线上环境中，调用 `connect()` 会返回 `TCP_ERROR: proxy request failed`。因此 `./dist.js` 发布脚本默认跳过线上 TCP 校验；如果你想强制验证线上 TCP，可以运行 `CF_TEST_TCP=1 ./dist.js`。
+### 第 5 步：体积优化（`moon-wasm-opt`）
 
----
+`lib/build.js` 在 `release` 编译之后调用 MoonBit 工具链自带的 `moon-wasm-opt`（Binaryen 125）做二次优化：
 
-### 第 5 步：把产物压到 4.0 KB / Brotli 1.8 KB（体积优化与避坑）
-
-边缘计算按体积与冷启动计费，哪怕已经是 WasmGC，我们依然可以用 MoonBit 自带的 **`moon-wasm-opt`**（Binaryen 125）再榨干多余字节。
-
-先看各阶段产物大小的实际对比：
-
-| 编译与优化阶段 | 产物体积 |
+| 阶段 | 大小 |
 | --- | --- |
-| `moon build --target wasm-gc`（debug） | `14.9 KB` |
-| `moon build --target wasm-gc --release` | `6.2 KB` |
-| release + `moon-wasm-opt` | **`4.0 KB`**（再缩减 2.2 KB，降幅 **35.9%**） |
-| Brotli 最高质量压缩（实际网络传输） | **`1.8 KB`** |
+| debug | `14.9 KB` |
+| release | `6.2 KB` |
+| release + `moon-wasm-opt` | `4.0 KB`（减少 2.2 KB，降幅 35.9%） |
+| Brotli 压缩后 | `1.8 KB` |
 
-`lib/build.js` 中使用的完整构建与优化命令如下：
+使用的命令如下：
 
 ```sh
 moon build --target wasm-gc --release
@@ -564,108 +388,74 @@ moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
   -o _build/mooncf.wasm
 ```
 
-这组参数分成三类，含义非常直白：
+参数作用分成三组：
 
-- **启用现代 Wasm 特性**：`--enable-gc --enable-reference-types --enable-multivalue` 让优化器看懂 WasmGC 指令。
-- **极致收敛优化**：`-O4 --converge` 反复执行最高级别优化，直到体积不再继续下降。
-- **剥离非运行时元数据**：`--strip-debug --strip-producers --strip-target-features` 去掉调试段、编译器信息段等运行时不需要的字节。
+- `--enable-gc --enable-reference-types --enable-multivalue`：开启 WasmGC、引用类型与多返回值支持。
+- `-O4 --converge`：最高级别优化并迭代至体积不再变化。
+- `--strip-debug --strip-producers --strip-target-features`：移除调试信息与非运行时元数据段。
 
-> **避坑提示：这几个优化参数千万别乱加**
->
-> 1. **不要加 `--gto` / `--remove-unused-types` / `--type-merging`**：这些 pass 依赖 `--closed-world` 全封闭假设，会破坏带有宿主 `imports` 的库模块。
-> 2. **不要加 `--minify-imports`**：它会把导入模块名或函数名改写为短名字，直接破坏 `workerd` 对 `env` 和内建命名空间的绑定约定。
+有两类 pass 不能启用：`--gto` / `--remove-unused-types` / `--type-merging` 需要 `--closed-world` 假设，会破坏带宿主 `imports` 的库模块；`--minify-imports` 会改写导入名称，破坏 `workerd` 的模块与内建绑定约定。
 
----
+### 第 6 步：路由、测试与发布
 
-### 第 6 步：HTTP 路由速查、自动化测试与一键部署
+#### HTTP 路由
 
-#### HTTP 路由速查
-
-| 方法 | 路径与默认参数 | 功能说明 |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/` | 返回运行时、导出的 wasm 函数列表及 JSPI 支持状态 |
-| `GET` | `/hello?name=World` | 传入 `name` 到 MoonBit，返回问候字符串 |
-| `GET` | `/analyze?text=Hello%20世界%20👋` | 统计 UTF-16 长度、码点数、首字符、前 3 字符与反转结果 |
-| `POST` | `/echo` | 读取请求体送入 MoonBit `hello()` 并返回纯文本（非 POST 返回 `405`） |
-| `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit 经 JSPI 调用上游 `UPSTREAM.fetch`，返回摘要与耗时 |
-| `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit 经 JSPI 调用 `cloudflare:sockets` 发起 TCP 请求 |
-| 其他 | 未匹配路径 | 返回 `404` `{ error: "not_found" }` |
+| `GET` | `/` | 运行时、wasm exports 与 JSPI 支持信息 |
+| `GET` | `/hello?name=World` | 字符串传入 MoonBit 拼接问候后返回 |
+| `GET` | `/analyze?text=Hello%20世界%20👋` | UTF-16 长度、码点数、首字符、前 3 字符、反转结果 |
+| `POST` | `/echo` | 请求体字符串往返（非 POST 返回 `405`） |
+| `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit 经 JSPI 调用上游 `UPSTREAM.fetch` |
+| `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit 经 JSPI 调用 `cloudflare:sockets` |
+| 其他 | 其他路径 | 返回 `404` `{ error: "not_found" }` |
 
-#### 自动化测试都测了什么？
+#### 自动化测试与发布
 
-运行 `./test.js` 时，脚本会按顺序执行三段流水线，任何一环失败都会立即返回非零退出码：
+`./test.js` 依次完成三步验证：构建并校验体积缩小、静态检查 `wasm:js-string` 5 项导出与 `wasm:js/string-constants` 常量、拉起 `workerd` 与本地 TCP echo 服务运行 `lib/cases.js` 中的全部 HTTP/JSPI/TCP 用例。
 
-1. **构建与体积断言**：编译 `release` 产物并执行 `moon-wasm-opt`，断言优化后体积严格小于优化前。
-2. **Wasm 导入静态检查**：通过 `lib/wasm.js` 解析 `_build/mooncf.wasm`，确保包含 `wasm:js-string` 的 5 个关键内建函数（`length`、`charCodeAt`、`concat`、`fromCharCodeArray`、`fromCodePoint`）以及 `wasm:js/string-constants` 字符串常量。
-3. **端到端集成测试**：自动拉起本地 TCP echo 服务与 `workerd serve workerd.capnp`，依次跑完 `lib/cases.js` 中的 9 项 HTTP / 字符串 / JSPI 异步 / TCP / 错误码测试，结束后自动清理子进程。
-
-#### 一键部署到 Cloudflare Workers
-
-本仓库不依赖沉重的 `wrangler` CLI，而是由 `dist.js` 与 `lib/cloudflare.js` 直接调用 Cloudflare Workers REST API v4 完成上传与绑定。
-
-部署前准备 `~/.config/token/cf.js`（也可通过环境变量 `CF_CONFIG` 指定路径），导出你的账号凭证：
+线上部署由 `./dist.js` 与 `lib/cloudflare.js` 直接调用 Cloudflare Workers REST API v4 完成，不需要安装 `wrangler`。部署前在 `~/.config/token/cf.js`（或通过 `CF_CONFIG` 指定路径）导出 `CF_ID` 与 `CF_TOKEN`：
 
 ```js
-export const CF_ID = "你的 Cloudflare Account ID";
-export const CF_TOKEN = "具备 Workers 编辑权限的 API Token";
+export const CF_ID = "Cloudflare Account ID";
+export const CF_TOKEN = "具有 Workers 编辑权限的 API Token";
 ```
 
-然后执行一键发布：
+执行 `./dist.js` 后，脚本会重新编译优化 `.wasm`，上传 `mooncf-upstream` 与 `mooncf-app` 并绑定 `UPSTREAM`、开启两者的 `workers.dev` 子域名，然后对线上地址执行 `onlineCases` 校验。
 
-```sh
-./dist.js
-```
+#### 常用命令
 
-脚本会自动完成四步操作：
-
-1. 重新构建并优化 `_build/mooncf.wasm`。
-2. 上传 `mooncf-upstream` 与 `mooncf-app` 两个 Worker，并在元数据中配置 `UPSTREAM` Service Binding 与 `wasm_esm_integration_builtins` 标志。
-3. 自动开启两者的 `workers.dev` 子域名并等待就绪。
-4. 自动对线上地址（如 `https://mooncf-app.5kk.workers.dev`）执行 `onlineCases` 冒烟校验（涵盖 root、hello、fetch 与 echo）。
-
----
-
-## 五、常用命令速查表
-
-| 命令 | 作用 |
+| 命令 | 说明 |
 | --- | --- |
-| `bun install` | 安装开发依赖（含本地 `workerd` 二进制包） |
-| `./build.js` | 执行 MoonBit release 编译、`moon-wasm-opt` 优化并输出 Brotli 大小 |
-| `./test.js` | 运行完整的 12 项构建、静态导入与 `workerd` 集成测试 |
-| `./dev.js` | 构建并启动本地 `workerd`（`127.0.0.1:8787`）+ TCP echo 服务（`127.0.0.1:19999`） |
-| `./dist.js` | 发布 `mooncf-upstream` 与 `mooncf-app` 到 Cloudflare 并跑线上冒烟测试 |
-| `CF_TEST_TCP=1 ./dist.js` | 发布并强制执行线上公网 TCP `connect()` 测试 |
+| `bun install` | 安装依赖（含 `workerd`） |
+| `./build.js` | 构建、优化并输出 `.wasm` 与 Brotli 大小 |
+| `./test.js` | 运行构建、静态 imports 与本地集成测试 |
+| `./dev.js` | 启动本地 `workerd`（`127.0.0.1:8787`）与 TCP echo 服务（`127.0.0.1:19999`） |
+| `./dist.js` | 发布到 Cloudflare 并跑线上验证 |
+| `CF_TEST_TCP=1 ./dist.js` | 发布并强制运行线上 TCP 校验 |
 
----
+## 五、下一步计划
 
-## 六、演进路线：基于 `connect()` 的 PostgreSQL 与 Redis 连接库
+当前工程已经验证了 `wasm-gc`、JS String Builtins、JSPI 与 `cloudflare:sockets` 的协作方式，后续按 [目录与模块规划](doc/architecture.md) 把能力扩展为独立的 PostgreSQL 与 Valkey（Redis）客户端库：
 
-本仓库目前已经跑通了「**MoonBit `wasm-gc` + JS String Builtins + JSPI + `cloudflare:sockets` `connect()`**」的最小闭环基线。在此基础之上，后续演进目标是将这套能力封装为可直接用于生产的 **PostgreSQL (`pg`)** 与 **Redis (`redis`)** 原生连接库。
+- **`src/rt`**：最小 MoonBit 异步运行时，支持 `async fn`、`spawn`、`join` 与 `run`。
+- **`src/socket`**：长连接二进制传输层，支持 `secureTransport: "off" | "on" | "starttls"`、`socket.startTls()`、超时与关闭；JS 胶水放在 `src/worker/socket.js`。
+- **`src/valkey`**：RESP2 / RESP3 流式解析与编码、`HELLO 3` 握手、KV/Hash/List/Set/ZSet、Pipeline 与 `MULTI` / `EXEC`。
+- **`src/pg`**：Wire Protocol v3、`SSLRequest`、Cleartext / MD5 / SCRAM-SHA-256、参数化查询、事务与 OID 类型解码。
+- **`tool/`**：`gen_valkey.mjs` 与 `gen_pg_types.mjs` 生成 MoonBit 命令与类型常量。
+- **`src/demo`**：`/pg`、`/valkey`、`/cache` 演示路由，配合 `test/` 中的真实数据库集成测试。
 
-整体沿用**三层解耦架构**，确保协议实现不绑定特定运行时，同时在 Cloudflare Workers 上保持极小体积：
+细粒度待办见 [issue/todo](issue/todo/README.md)，完成项移入 [issue/done](issue/done/README.md)。
 
-1. **传输升级（`mooncf/socket`）**：把当前单次文本问答升级为长连接二进制字节流（`Bytes` / `Uint8Array`）桥接，支持 `secureTransport: "off" | "on" | "starttls"` 与 `socket.startTls()` 动态升级。
-2. **PostgreSQL 原生驱动（`mooncf/pg`）**：纯 MoonBit 实现 Wire Protocol v3，包括 `SSLRequest`、`StartupMessage`、SCRAM-SHA-256 / MD5 认证、`Extended Query` 参数化防注入、事务与常用类型解码，兼容 Cloudflare Hyperdrive 与云端 PG。
-3. **Redis 原生驱动（`mooncf/redis`）**：纯 MoonBit 实现 RESP2 / RESP3 增量流式解析器（处理 TCP 拆包/粘包）、`AUTH` / `HELLO` 认证、强类型命令封装、Pipeline 流水线与 `MULTI` / `EXEC` 事务。
-
-> **为什么值得这样做？**
->
-> 相比在 Workers 中依赖沉重的 Node 兼容层或体积膨胀的 Asyncify 方案，纯 MoonBit `wasm-gc` 协议栈 + JSPI `connect()` 既能保持同步直觉的调用体验，又能把产物体积继续控制在极小量级。
-
----
-
-## 七、参考资料与延伸阅读
-
-如果你想进一步深入底层规范与实现细节，下面这些一手资料都值得阅读：
+## 六、参考资料
 
 - [MoonBit 官方博客：JS String Builtins 支持说明](https://www.moonbitlang.com/blog/js-string-builtins)
 - [MoonBit 官方文档](https://docs.moonbitlang.com/en/latest/index.html)
-- [WebAssembly GC 提案仓库 (WasmGC)](https://github.com/WebAssembly/gc)
+- [WebAssembly GC 提案仓库](https://github.com/WebAssembly/gc)
 - [WebAssembly JS String Builtins 提案](https://github.com/WebAssembly/js-string-builtins)
 - [WebAssembly JavaScript Promise Integration (JSPI) 提案](https://github.com/WebAssembly/js-promise-integration)
 - [V8 官方博客：Introducing the WebAssembly JSPI API](https://v8.dev/blog/jspi)
 - [Cloudflare workerd 开源仓库](https://github.com/cloudflare/workerd)
 - [Cloudflare Workers 文档：TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
 - [Cloudflare Workers 文档：Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
-- [2026 MoonBit 黑客松官网](https://moonbitlang.github.io/Hackathon2026/)
-- [mooncf 线上体验地址](https://mooncf-app.5kk.workers.dev/)
+- [mooncf 线上演示地址](https://mooncf-app.5kk.workers.dev/)

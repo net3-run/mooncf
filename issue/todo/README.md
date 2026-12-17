@@ -1,0 +1,27 @@
+# 待办总览
+
+规则：每个文件是一小步，完成并验证后移动到 `../done/`，单独提交一次。
+
+| 顺序 | 待办 | 状态 |
+| --- | --- | --- |
+| 01 | [目录规划与架构文档](../done/01-layout.md) | 已完成 |
+| 02 | [MoonBit 异步运行时 `src/rt`](02-rt.md) | 待办 |
+| 03 | [JS 侧 `connect()` 长连接胶水](03-js-socket.md) | 待办 |
+| 04 | [MoonBit 传输层 `src/socket`](04-moonbit-socket.md) | 待办 |
+| 05 | [RESP 编解码基础类型](05-resp-codec.md) | 待办 |
+| 06 | [RESP 增量流式解析器](06-resp-stream.md) | 待办 |
+| 07 | [Valkey 握手与连接生命周期](07-valkey-handshake.md) | 待办 |
+| 08 | [Valkey 核心 KV 命令](08-valkey-kv.md) | 待办 |
+| 09 | [Valkey Hash/List/Set/ZSet 命令](09-valkey-collections.md) | 待办 |
+| 10 | [Valkey Pipeline 与事务](10-valkey-pipeline.md) | 待办 |
+| 11 | [Valkey 命令生成脚本 `tool/gen_valkey.mjs`](11-tool-valkey.md) | 待办 |
+| 12 | [PG 帧解析与请求编码](12-pg-wire.md) | 待办 |
+| 13 | [PG 认证（Cleartext/MD5/SCRAM）](13-pg-auth.md) | 待办 |
+| 14 | [PG 响应解码与 OID 类型映射](14-pg-decode.md) | 待办 |
+| 15 | [PG 客户端查询与事务](15-pg-client.md) | 待办 |
+| 16 | [PG 类型生成脚本 `tool/gen_pg_types.mjs`](16-tool-pg.md) | 待办 |
+| 17 | [工作台演示代码 `src/demo` 与路由](17-demo.md) | 待办 |
+| 18 | [MoonBit 单元测试补齐](18-unit-tests.md) | 待办 |
+| 19 | [workerd + 真实 PG/Valkey 集成测试](19-integration-tests.md) | 待办 |
+| 20 | [README、示例与 i18n 文档修订](20-docs.md) | 待办 |
+| 21 | [发布：mooncakes 与 Cloudflare Worker](21-publish.md) | 待办 |
