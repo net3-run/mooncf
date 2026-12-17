@@ -4483,14 +4483,14 @@ _wbjqLS4omX8gkOYXfOYLA [Αποθετήριο ανοιχτού κώδικα το�
 vhl05MzZPZOuoo76j6LROg [Έγγραφο Cloudflare Workers: TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
 jjwv0IG3jgLHHuNY3VhM6w [Έγγραφο Cloudflare Workers: Σημαίες συμβατότητας](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
 3in7goloSO7soSPgEbaZDg [Διαδικτυακή διεύθυνση επίδειξης του mooncf](https://mooncf-app.5kk.workers.dev/)
-$Z8ePRAKQROV0vecG0GbpeQ
+$zOrQOuxpMi7zYMpoyZQXdQ
 3YyOtSM_c7kzx48L9kxvug # mooncf
 uRlX5aUS-81FIaWbUXs1dw 面向 Cloudflare Workers / `workerd` 的 MoonBit `wasm-gc` 工具集与演示工程。仓库按 MoonBit 工作区组织，拆分为可独立发布、按需依赖的模块：
 s23QwS-kfwMDQUmUqYp5qA **`cfcore`**（`3tieto/cfcore`）：公共底层模块——`rt` 最小异步运行时、`socket`（`cloudflare:sockets` 二进制传输与 JSPI 桥）、`codec`（base64/hex）、`crypto`（SHA-256/HMAC/PBKDF2/MD5 与 WebCrypto 桥）。
 bpo1X_au0hYOipD6DdVQ8Q **`cfpg`**（`3tieto/cfpg`）：PostgreSQL Wire Protocol v3 客户端，支持 Cleartext/MD5/SCRAM-SHA-256、参数化 Extended Query、事务与 OID 类型解码。
 AHMIu2B9H3gyFeXueUB0gw **`cfvk`**（`3tieto/cfvk`）：Valkey / Redis 客户端，**仅支持 RESP3**，包含增量解码器、KV/集合命令、Pipeline 与 `MULTI`/`EXEC`。
 4dMsX4VjBZd19VDiIvrnow **`mooncf`**（`3tieto/mooncf`）：演示 Worker（`/pg`、`/valkey`、`/cache`）与基线示例（JS String Builtins 零拷贝、JSPI 异步 `fetch`、`cloudflare:sockets` TCP）。
-vjUV0TpUy0M8wmAdDnSRLw 完整演示 wasm 经 `moon-wasm-opt` 优化后约 136.6 KB（Brotli 48.8 KB）。
+ZZKqZdhUEkeD3a3rYiCfJw 完整演示 wasm 经 `moon-wasm-opt` 优化后约 89.2 KB（Brotli 36.5 KB）。
 vB6BP5aWUkj15hnjk6sb2w # 一、背景
 mJ0ieOC7v-m1FtllEK-j9A Cloudflare Workers 及其开源运行时 `workerd` 运行在 V8 Isolates 上，对脚本包体大小和冷启动耗时有严格限制。在这样的环境下引入非 JavaScript 语言，过去主要卡在三件事上：
 VTW37v16g0PVjKv0kd-KoQ **运行时体积**：带垃圾回收的语言（例如 Go）通常要把运行时和 GC 一起打进 `.wasm`，体积往往达到数 MB；Rust 体积虽小，但业务逻辑中需要处理所有权与 `wasm-bindgen` 胶水。
@@ -4782,7 +4782,7 @@ x1mEtFJeBKdztFGpNpvapQ 有两类 pass 不能启用：`--gto` / `--remove-unused-
 0z3kh6O4nLH3y_cwOkfdNw # 第 6 步：路由、测试与发布
 I3MENHxRTdUZBqIEV8EO6A # HTTP 路由
 m_MrGuTpAJpyzs5l43xwxQ # 自动化测试与发布
-59opLa9gK3_A7h-fBVK-aA `./test.js` 会完成构建与体积校验、`wasm:js-string` 静态检查、46 项 MoonBit 单元测试、字节桥测试、两份生成文件的漂移检查、首页 `workerd` 测试与旧路由清理检查（当前共 10 项检查）。`./dist.js` 负责线上部署并用真实 PostgreSQL 与 Valkey 校验首页。
+t0rTgQ9K-76HbV3YPJ2fVA `./test.js` 会完成构建与体积校验、`wasm:js-string` 静态检查、`moon check --target wasm-gc --deny-warn` 零警告检查、54 项 MoonBit 单元测试、字节桥测试、两份生成文件的漂移检查与首页 `workerd` 测试（当前共 10 项检查）。`./dist.js` 负责线上部署并用真实 PostgreSQL 与 Valkey 校验首页。
 a6jRZsTt4qAlzORv1jayxQ 线上部署由 `./dist.js` 与 `lib/cloudflare.js` 直接调用 Cloudflare Workers REST API v4 完成，不需要安装 `wrangler`。部署前在 `~/.config/token/cf.js`（或通过 `CF_CONFIG` 指定路径）导出 `CF_ID` 与 `CF_TOKEN`：
 _Tj6WEdH7CMU0QsCsYCGRg # 部署配置（`conf/`、`./init.sh`、`./dist.js`）
 hj3SGnge6e9HKVF7hVMpUw 私有配置放在 `conf/`（已被 `.gitignore` 忽略），存储在私有仓库 `git@atomgit.com:net3/mooncf.conf.git`。
@@ -4790,12 +4790,12 @@ hj3SGnge6e9HKVF7hVMpUw 私有配置放在 `conf/`（已被 `.gitignore` 忽略�
 qQIl3FuSsR0CMuV7c1ORoA `conf/` 与 `conf.example/` 结构一致，分为 `cf/`（线上）与 `dev/`（本地）。配置文件使用扁平环境变量与 `export const` 格式：
 ZRHfgaJFERb4JTH5vTB1Zg ```js
 rFKgBbO5SWdhlyH7ggD4sQ // conf/cf/PG.js
-HyjcbmePJPMNO4tjskocag export const PG_HOST = 'example.neon.tech'
-otl5cJy7t3UZqzHtjMrplw export const PG_PORT = '5432'
-lWCW8QI2VJ9UvWwc4ID63w export const PG_DB = 'neondb'
-q51UHI156K68NJhhqnOpkg export const PG_USER = 'neondb_owner'
-HnOwpefkHQ6t7-ieAa3yBw export const PG_PASS = 'replace-with-password'
-uWdS8z23NZBt_wgwyhW5qA export const PG_TLS = 'direct' // off | starttls | on/direct
+53LLsOdYwgfWuzjWuBa_yg export const PG_HOST = 'example.neon.tech',
+V42kUAryizhCSGLgp3-jYA PG_PORT = '5432',
+KH0xLhp_YEenwOVoXntppw PG_DB = 'neondb',
+vE2-ci_J9SKbwIB3jAq6fw PG_USER = 'neondb_owner',
+g4erp9TpQovYBkxkWui0Uw PG_PASS = 'replace-with-password',
+T3rhOKuE01Y6-2JfhzS4iA PG_TLS = 'direct'; // off | starttls | on/direct
 j9puHgaNvpb1sY_XsgqlVw ```
 Ls55RCFADVPV2Hb56ytrSw `CF.js` 导出 `CF_NAME = 'mooncf-app'`；`VALKEY.js` 导出 `VALKEY_HOST/PORT/USER/PASS/TLS`。`conf.example/` 提供同名占位文件。
 maeXO_Q3_m3fAFYt8ijCcQ `./dev.js` 读取 `conf/dev`，注入生成的 `workerd.dev.capnp` 环境变量后启动本地 `workerd`。
@@ -4843,34 +4843,41 @@ mFO5X5BP6xSDJuqIBnTasQ | `3tieto/cfvk`（`@cfvk`） | Valkey / Redis 客户端�
 TLhxVu_XhlIAiRlECLZS2w | `3tieto/mooncf`（`src/demo`） | 演示 Worker 业务：`/pg`、`/valkey`、`/cache` 与基线示例 |
 YH-0sePR2ZTPGluJmI75bA | `src/worker/socket.js` / `crypto.js` / `bytes.js` | 通过 JSPI 暴露给 wasm 的薄宿主胶水 |
 2OHcgMquGp7msqdBkXTmbw | `tool/gen_valkey.mjs` / `gen_pg_types.mjs` | 生成 `cfvk/cmd_generated.mbt` 与 `cfpg/type_generated.mbt` |
-EjJo03LuckXbb1DuUrkWbg # 异步模型
-i3IfaQ8qNoFVMkBXbuOxDA 库的公开 API 使用 MoonBit `async fn` 编写，例如 `@pg.connect`、`PgClient::query`、`@valkey.connect`、`@valkey.set`、`@valkey.pipeline`。宿主 I/O 与 WebCrypto 在 JS 侧用 `WebAssembly.Suspending` 包装，MoonBit 侧以同步外观调用，由 V8 JSPI 在边界处挂起和恢复 Wasm 栈。Worker 导出入口通过 `@rt.run_noraise(() => { ... })` 驱动异步函数。
+Ybijl7Dv5ltJ-cnzcaDUgg # 异步与 JSPI 模型
+6rvoLlakDbkUN0IRzrxqnQ 核心客户端库 `@pg`（`3tieto/cfpg`）与 `@valkey`（`3tieto/cfvk`）的公开 API 均保持同步函数签名，例如 `@pg.connect`、`PgClient::query`、`@valkey.connect`、`@valkey.set`、`@valkey.pipeline`。宿主 I/O 与 WebCrypto 在 JS 侧用 `WebAssembly.Suspending` 包装，MoonBit 侧无需为每次查询套一层 `@rt.run_noraise` 或分配 `async` 闭包状态机，V8 JSPI 会在宿主边界自动挂起与恢复 Wasm 栈。
+LUrt_Snk0yI1t5p2HzzwXQ 若需要在 MoonBit 内部自行拆分子任务做协作式并发调度，可按需导入可选包 `3tieto/cfcore/rt`。
 stu5_Wop7SRA-YUvAuN4KQ # PostgreSQL 示例
 DO40KSUIjzoXSKp236m4Rg ```moonbit
-d8R9HIpL3p-6LkStj2Y7fQ #export_name("pg_demo")
-gs1JqVG-n-YdrFajyzTbLw pub fn pg_demo(host : String, database : String, user : String, password : String) -> String {
-3LB8iaQE_U19FTnU0t8Pqw @rt.run_noraise(() => {
+q2MbCl25W6gUt-qm5W0gcQ #export_name("pg_version")
+aLPTn2MZXQ_shcQJlIPKNg pub fn pg_version(
+zjouCL-jDlWwkR7feyY69A host : String,
+yRIxWTXFtyhxKdRL_eFuWQ port : Int32,
+nQk6mr3x-NO_wnUmFflW1w database : String,
+4CzUBUEG1x1W9znmf9FG8Q user : String,
+72A4A0M2A0bHfPO3OZHN-g password : String,
+YlkixrT45asQIG3OY9jf0A tls_mode : Int32,
+zzeON2GVrAnxG2wYSl99wg ) -> String {
 1tN6q9oT3G3Oa060x3vaAQ let client = @pg.connect(
 uJ6M4amzS2JmUFqU78kvQg host,
-reDk82YDD6jjs4Wsh2rn_A port=5432,
+O0ZkBVm3APeXB-Cna7DjRw port=port,
 bPNaxAjtWnE9Agtt-ynZTw database=database,
 -THBUE2o9sn73GiHkWjiYA user=Some(user),
 YAatTCJHX24gRn3rSo4XFg password=Some(password),
-OEZ061nnOTcrYhDyYzLdgQ tls=@socket.TlsMode::StartTls,
+cRVpxPOqBRiN7emY1t5ZRA tls=@socket.TlsMode::from_int(tls_mode),
 tMHj6BZH8u8hA86IgL62kg connect_timeout_ms=5000,
 mOSX0xkGUd0CH2OtouFK6w timeout_ms=5000,
 M6TK7s25YeY41e7h5HMYvw ) catch {
-hk0acUWngJGSflIzBhP5Aw @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: " + msg
-4a6cR923uKlIR-NnzauKyw @pg.PgServerError(err) => return "PG_SERVER_ERROR: " + err.message
-UWIfjnXEJDP5NFmlt9rU7w @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: " + msg
-jDcRl1UuQA0MXmdsn-iTgQ @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: " + msg
+AEggDEpf99z0QyaNpBcIuQ @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: \{msg}"
+Zzd50WPec3-09jIX3A7tBQ @pg.PgServerError(err) => return "PG_SERVER_ERROR: \{err.message} (\{err.code})"
+_UmDxYoLKW5sOnBbkNRxvQ @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: \{msg}"
+aeQmssVDH_K6uh_g34u_1Q @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: \{msg}"
 Qt-SV_vvIZVKWngf0vjmrw defer client.close()
 8RlqDhlgipYl26vr_CsFgQ let result = client.query(
-0yxk1o3pppZV4LO6P7uAxA "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data",
-HmuWpcx6Dh1BRLKw3w7rUQ params=[@pg.text("你好"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff")],
+IsBYFxv3Ad4gaQDwl2-rGg "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data, $5::text AS empty",
+Clf0i1rCDe99gcbuHrCHIw params=[@pg.text("你好"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff"), @pg.null()],
 z-C0gc-xb6YiHUHP9cCTAQ let row = result.rows[0]
-3nRDpZEcJKDTezIcaKt83Q let name = match row[0].as_text() { Some(s) => s; None => "" }
-zlWZbPW2DvVnxVlkJu13iw "name=" + name + "|columns=" + result.column_names().join(",")
+IYxyx4ArApOOtW22y52YAg let name = row[0].as_text().unwrap_or("")
+0hCHCq_fbgd819L3EmCx6Q "name=\{name}|columns=\{result.column_names().join(\",\")}"
 j9puHgaNvpb1sY_XsgqlVw ```
 IuxMWGGgzoPqbOzoVy5Imw 支持错误捕获 `PgClientError` 分支：`PgServerError(PgError)` 包含 SQLSTATE、detail、hint、constraint、table、column；`query` 参数使用 Extended Query，避免 SQL 注入；`begin` / `commit` / `rollback` 控制事务。
 sOtlFzbA3RdXJTgBUCVC6A # Valkey（RESP3）示例
@@ -4900,15 +4907,12 @@ _iKCYJJmN9veCh_epHMGFA bun tool/gen_valkey.mjs            # 生成 cfvk/cmd_gene
 cMQao4LqJ7PAWhtfXuwexA bun tool/gen_pg_types.mjs          # 生成 cfpg/type_generated.mbt
 aHrWW3qt0uwtISEHN48iSA bun tool/gen_valkey.mjs --check    # 检查生成文件是否同步
 j9puHgaNvpb1sY_XsgqlVw ```
-EhAusH2mq9Mp3BRgo6ncpQ `./test.js` 现在包含构建、wasm 静态 imports 检查、46 项 MoonBit 单元测试、字节桥测试、生成文件漂移检查、workerd 基线路由测试，以及自动探测本地 Valkey / PostgreSQL 后运行的集成测试（未启动服务时明确标记 skipped）。集成测试可用环境变量配置：`VALKEY_HOST`、`VALKEY_PORT`（默认 `127.0.0.1:22100`）、`PG_HOST`、`PG_PORT`（默认 `127.0.0.1:25432`）、`PG_DATABASE`、`PG_USER`、`PG_PASSWORD`。
-LZeRuNRMzqt57I4PvAVXPQ 本地测试服务示例：
+C4KEIGfdP6EhOFEOLu_0JQ `./test.js` 现在包含 release 构建、wasm-opt 压缩、wasm 静态 imports 检查、`moon check --target wasm-gc --deny-warn`（零警告检查）、54 项 MoonBit 单元测试、字节桥测试、生成文件漂移检查，以及 `workerd` 首页版本接口测试。
+Kqn3LDwMhIEhrp5as0brlQ 当前演示 wasm 经 `moon-wasm-opt` 优化后约 89.2 KB（Brotli 36.5 KB），包含 PostgreSQL Wire v3（含 SCRAM 与 MD5）、RESP3 客户端与首页版本检测导出。
+j8dQ5OtO2sJZ8qjUyhevrw 如需在工作区中一键新增遵循统一包结构、多语言 `README.mdt` 规范与 `.moonignore` 配置的子包，可运行脚手架脚本：
 IvYB-8GN3Em4pXgppeN0-w ```sh
-dcvYqa8ZEpVlIaRxS3yrXg redis-server --port 22100 --save '' --appendonly no --daemonize yes
-s4iQlpCX9VfmbREjV8p88g docker run -d --name mooncf-pg -p 127.0.0.1:25432:5432 \
-6As3leLekKULxd8lJw0tOw -e POSTGRES_USER=demo -e POSTGRES_PASSWORD=local-secret -e POSTGRES_DB=demo \
-hEFzwGwo_jjH2M3lN9yBCw -e POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256' postgres:19
+TvNsfjO-cSGT4O_gn-Ja0g ./new.js mypkg "包功能简介"
 j9puHgaNvpb1sY_XsgqlVw ```
-P9vhXCnay6K7ERGlFpTKBA 当前完整演示 wasm 经 `moon-wasm-opt` 优化后约 136.6 KB（Brotli 48.8 KB），包含 PostgreSQL、SCRAM、MD5、RESP3、Valkey 命令与首页版本信息。
 NgYqHQ4g2wjU6f45iWznsw 线上部署由 `./dist.js` 上传 `index.js`、`wasm.js`、`bytes.js`、`socket.js`、`crypto.js` 与 `mooncf.wasm`，并启用 `wasm_esm_integration_builtins` 兼容性标志；`/pg`、`/valkey`、`/cache` 的连接参数通过查询参数传入，无需额外绑定。
 ykLYTspy865uYdn6tHVV0Q # 六、参考资料
 SXkRG4Lkk-j-i_5-TFCuMw [MoonBit 官方博客：JS String Builtins 支持说明](https://www.moonbitlang.com/blog/js-string-builtins)
@@ -4924,14 +4928,14 @@ jjwv0IG3jgLHHuNY3VhM6w [Cloudflare Workers 文档：Compatibility Flags](https:/
 3in7goloSO7soSPgEbaZDg [mooncf 线上演示地址](https://mooncf-app.5kk.workers.dev/)
 VSFYNOasxmPRI1onO-jymw # 七、许可证
 86rel5q6xp7J9auDcO2IBA MIT，见仓库根目录 `LICENSE`。
-@README.md/en/Z8ePRAKQROV0vecG0GbpeQ
+@README.md/en/zOrQOuxpMi7zYMpoyZQXdQ
 3YyOtSM_c7kzx48L9kxvug # mooncf
 uRlX5aUS-81FIaWbUXs1dw A MoonBit `wasm-gc` toolkit and demo project for Cloudflare Workers / `workerd`. The repository is organized as a MoonBit workspace, split into independently publishable, on-demand dependency modules:
 s23QwS-kfwMDQUmUqYp5qA **`cfcore`** (`3tieto/cfcore`): Common low-level module — `rt` minimal async runtime, `socket` (`cloudflare:sockets` binary transport and JSPI bridge), `codec` (base64/hex), `crypto` (SHA-256/HMAC/PBKDF2/MD5 and WebCrypto bridge).
 bpo1X_au0hYOipD6DdVQ8Q **`cfpg`** (`3tieto/cfpg`): PostgreSQL Wire Protocol v3 client, supporting Cleartext/MD5/SCRAM-SHA-256, parameterized Extended Query, transactions, and OID type decoding.
 AHMIu2B9H3gyFeXueUB0gw **`cfvk`** (`3tieto/cfvk`): Valkey / Redis client, **RESP3 only**, including incremental decoder, KV/collection commands, Pipeline, and `MULTI`/`EXEC`.
 4dMsX4VjBZd19VDiIvrnow **`mooncf`** (`3tieto/mooncf`): Demo Worker (`/pg`, `/valkey`, `/cache`) and baseline examples (JS String Builtins zero-copy, JSPI async `fetch`, `cloudflare:sockets` TCP).
-vjUV0TpUy0M8wmAdDnSRLw The full demo wasm is approximately 136.6 KB after `moon-wasm-opt` optimization (Brotli 48.8 KB).
+ZZKqZdhUEkeD3a3rYiCfJw The full demo wasm, optimized with `moon-wasm-opt`, is approximately 89.2 KB (36.5 KB with Brotli).
 vB6BP5aWUkj15hnjk6sb2w # 1. Background
 mJ0ieOC7v-m1FtllEK-j9A Cloudflare Workers and its open-source runtime `workerd` run on V8 Isolates, with strict limits on script package size and cold-start latency. Introducing non-JavaScript languages into such an environment has historically been blocked by three main issues:
 VTW37v16g0PVjKv0kd-KoQ **Runtime size**: Languages with GC (e.g., Go) typically must bundle the runtime and GC together into the `.wasm`, often reaching several MB; Rust is smaller but requires managing ownership and `wasm-bindgen` glue in business logic.
@@ -5223,7 +5227,7 @@ x1mEtFJeBKdztFGpNpvapQ Two categories of passes must not be enabled: `--gto` / `
 0z3kh6O4nLH3y_cwOkfdNw # Step 6: Routing, Testing, and Deployment
 I3MENHxRTdUZBqIEV8EO6A # HTTP Routing
 m_MrGuTpAJpyzs5l43xwxQ # Automated Testing and Deployment
-59opLa9gK3_A7h-fBVK-aA `./test.js` performs the build and size verification, `wasm:js-string` static checks, 46 MoonBit unit tests, byte-bridge tests, drift checks for the two generated files, the homepage `workerd` test, and legacy-route cleanup checks (10 checks in total at present). `./dist.js` handles production deployment and verifies the homepage against real PostgreSQL and Valkey instances.
+t0rTgQ9K-76HbV3YPJ2fVA `./test.js` performs build and size verification, `wasm:js-string` static checks, a `moon check --target wasm-gc --deny-warn` zero-warning check, 54 MoonBit unit tests, byte-bridge tests, drift checks on two generated files, and the index-page `workerd` test (10 checks in total). `./dist.js` handles production deployment and verifies the index page against a real PostgreSQL and Valkey instance.
 a6jRZsTt4qAlzORv1jayxQ Live deployment is handled by `./dist.js` and `lib/cloudflare.js` calling the Cloudflare Workers REST API v4 directly, with no need to install `wrangler`. Before deploying, export `CF_ID` and `CF_TOKEN` in `~/.config/token/cf.js` (or specify a path via `CF_CONFIG`):
 _Tj6WEdH7CMU0QsCsYCGRg # Deployment Configuration (`conf/`, `./init.sh`, `./dist.js`)
 hj3SGnge6e9HKVF7hVMpUw Private configuration is kept in `conf/` (already ignored by `.gitignore`) and stored in the private repository `git@atomgit.com:net3/mooncf.conf.git`.
@@ -5231,12 +5235,12 @@ hj3SGnge6e9HKVF7hVMpUw Private configuration is kept in `conf/` (already ignored
 qQIl3FuSsR0CMuV7c1ORoA `conf/` has the same structure as `conf.example/` and is divided into `cf/` (production) and `dev/` (local). Configuration files use flat environment variables and the `export const` format:
 ZRHfgaJFERb4JTH5vTB1Zg ```js
 rFKgBbO5SWdhlyH7ggD4sQ // conf/cf/PG.js
-HyjcbmePJPMNO4tjskocag export const PG_HOST = 'example.neon.tech'
-otl5cJy7t3UZqzHtjMrplw export const PG_PORT = '5432'
-lWCW8QI2VJ9UvWwc4ID63w export const PG_DB = 'neondb'
-q51UHI156K68NJhhqnOpkg export const PG_USER = 'neondb_owner'
-HnOwpefkHQ6t7-ieAa3yBw export const PG_PASS = 'replace-with-password'
-uWdS8z23NZBt_wgwyhW5qA export const PG_TLS = 'direct' // off | starttls | on/direct
+53LLsOdYwgfWuzjWuBa_yg export const PG_HOST = 'example.neon.tech',
+V42kUAryizhCSGLgp3-jYA PG_PORT = '5432',
+KH0xLhp_YEenwOVoXntppw PG_DB = 'neondb',
+vE2-ci_J9SKbwIB3jAq6fw PG_USER = 'neondb_owner',
+g4erp9TpQovYBkxkWui0Uw PG_PASS = 'replace-with-password',
+T3rhOKuE01Y6-2JfhzS4iA PG_TLS = 'direct'; // off | starttls | on/direct
 j9puHgaNvpb1sY_XsgqlVw ```
 Ls55RCFADVPV2Hb56ytrSw `CF.js` exports `CF_NAME = 'mooncf-app'`; `VALKEY.js` exports `VALKEY_HOST/PORT/USER/PASS/TLS`. `conf.example/` provides placeholder files with the same names.
 maeXO_Q3_m3fAFYt8ijCcQ `./dev.js` reads `conf/dev`, injects the generated `workerd.dev.capnp` environment variables, and then starts the local `workerd`.
@@ -5284,34 +5288,41 @@ mFO5X5BP6xSDJuqIBnTasQ | `3tieto/cfvk` (`@cfvk`) | Valkey / Redis client (RESP3 
 TLhxVu_XhlIAiRlECLZS2w | `3tieto/mooncf` (`src/demo`) | Demo Worker functionality: `/pg`, `/valkey`, `/cache`, and baseline examples |
 YH-0sePR2ZTPGluJmI75bA | `src/worker/socket.js` / `crypto.js` / `bytes.js` | Thin host glue exposed to wasm via JSPI |
 2OHcgMquGp7msqdBkXTmbw | `tool/gen_valkey.mjs` / `gen_pg_types.mjs` | Generates `cfvk/cmd_generated.mbt` and `cfpg/type_generated.mbt` |
-EjJo03LuckXbb1DuUrkWbg # Asynchronous Model
-i3IfaQ8qNoFVMkBXbuOxDA The library's public API is written in MoonBit `async fn`, for example `@pg.connect`, `PgClient::query`, `@valkey.connect`, `@valkey.set`, `@valkey.pipeline`. Host I/O and WebCrypto are wrapped with `WebAssembly.Suspending` on the JS side; the MoonBit side invokes them with a synchronous appearance, and V8 JSPI suspends and resumes the Wasm stack at the boundary. Worker export entry points drive async functions via `@rt.run_noraise(() => { ... })`.
+Ybijl7Dv5ltJ-cnzcaDUgg # Async and JSPI Model
+6rvoLlakDbkUN0IRzrxqnQ The public APIs of the core client libraries `@pg` (`3tieto/cfpg`) and `@valkey` (`3tieto/cfvk`) all maintain synchronous function signatures, e.g. `@pg.connect`, `PgClient::query`, `@valkey.connect`, `@valkey.set`, `@valkey.pipeline`. Host I/O and WebCrypto are wrapped with `WebAssembly.Suspending` on the JS side, so the MoonBit side need not wrap every query in an extra `@rt.run_noraise` layer or allocate an `async` closure state machine—V8 JSPI automatically suspends and resumes the Wasm stack at the host boundary.
+LUrt_Snk0yI1t5p2HzzwXQ If you need to split sub-tasks internally in MoonBit for cooperative concurrency scheduling, you can import the optional package `3tieto/cfcore/rt` as needed.
 stu5_Wop7SRA-YUvAuN4KQ # PostgreSQL Example
 DO40KSUIjzoXSKp236m4Rg ```moonbit
-d8R9HIpL3p-6LkStj2Y7fQ #export_name("pg_demo")
-gs1JqVG-n-YdrFajyzTbLw pub fn pg_demo(host : String, database : String, user : String, password : String) -> String {
-3LB8iaQE_U19FTnU0t8Pqw @rt.run_noraise(() => {
+q2MbCl25W6gUt-qm5W0gcQ #export_name("pg_version")
+aLPTn2MZXQ_shcQJlIPKNg pub fn pg_version(
+zjouCL-jDlWwkR7feyY69A host : String,
+yRIxWTXFtyhxKdRL_eFuWQ port : Int32,
+nQk6mr3x-NO_wnUmFflW1w database : String,
+4CzUBUEG1x1W9znmf9FG8Q user : String,
+72A4A0M2A0bHfPO3OZHN-g password : String,
+YlkixrT45asQIG3OY9jf0A tls_mode : Int32,
+zzeON2GVrAnxG2wYSl99wg ) -> String {
 1tN6q9oT3G3Oa060x3vaAQ let client = @pg.connect(
 uJ6M4amzS2JmUFqU78kvQg host,
-reDk82YDD6jjs4Wsh2rn_A port=5432,
+O0ZkBVm3APeXB-Cna7DjRw port=port,
 bPNaxAjtWnE9Agtt-ynZTw database=database,
 -THBUE2o9sn73GiHkWjiYA user=Some(user),
 YAatTCJHX24gRn3rSo4XFg password=Some(password),
-OEZ061nnOTcrYhDyYzLdgQ tls=@socket.TlsMode::StartTls,
+cRVpxPOqBRiN7emY1t5ZRA tls=@socket.TlsMode::from_int(tls_mode),
 tMHj6BZH8u8hA86IgL62kg connect_timeout_ms=5000,
 mOSX0xkGUd0CH2OtouFK6w timeout_ms=5000,
 M6TK7s25YeY41e7h5HMYvw ) catch {
-hk0acUWngJGSflIzBhP5Aw @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: " + msg
-4a6cR923uKlIR-NnzauKyw @pg.PgServerError(err) => return "PG_SERVER_ERROR: " + err.message
-UWIfjnXEJDP5NFmlt9rU7w @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: " + msg
-jDcRl1UuQA0MXmdsn-iTgQ @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: " + msg
+AEggDEpf99z0QyaNpBcIuQ @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: \{msg}"
+Zzd50WPec3-09jIX3A7tBQ @pg.PgServerError(err) => return "PG_SERVER_ERROR: \{err.message} (\{err.code})"
+_UmDxYoLKW5sOnBbkNRxvQ @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: \{msg}"
+aeQmssVDH_K6uh_g34u_1Q @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: \{msg}"
 Qt-SV_vvIZVKWngf0vjmrw defer client.close()
 8RlqDhlgipYl26vr_CsFgQ let result = client.query(
-0yxk1o3pppZV4LO6P7uAxA "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data",
-HmuWpcx6Dh1BRLKw3w7rUQ params=[@pg.text("Hello"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff")],
+IsBYFxv3Ad4gaQDwl2-rGg "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data, $5::text AS empty",
+Clf0i1rCDe99gcbuHrCHIw params=[@pg.text("Hello"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff"), @pg.null()],
 z-C0gc-xb6YiHUHP9cCTAQ let row = result.rows[0]
-3nRDpZEcJKDTezIcaKt83Q let name = match row[0].as_text() { Some(s) => s; None => "" }
-zlWZbPW2DvVnxVlkJu13iw "name=" + name + "|columns=" + result.column_names().join(",")
+IYxyx4ArApOOtW22y52YAg let name = row[0].as_text().unwrap_or("")
+0hCHCq_fbgd819L3EmCx6Q "name=\{name}|columns=\{result.column_names().join(\",\")}"
 j9puHgaNvpb1sY_XsgqlVw ```
 IuxMWGGgzoPqbOzoVy5Imw Error catching is supported via `PgClientError` branches: `PgServerError(PgError)` carries SQLSTATE, detail, hint, constraint, table, and column; `query` parameters use the Extended Query protocol to prevent SQL injection; `begin` / `commit` / `rollback` control transactions.
 sOtlFzbA3RdXJTgBUCVC6A # Valkey (RESP3) Example
@@ -5341,15 +5352,12 @@ _iKCYJJmN9veCh_epHMGFA bun tool/gen_valkey.mjs            # Generate cfvk/cmd_ge
 cMQao4LqJ7PAWhtfXuwexA bun tool/gen_pg_types.mjs          # Generate cfpg/type_generated.mbt
 aHrWW3qt0uwtISEHN48iSA bun tool/gen_valkey.mjs --check    # Check whether generated files are in sync
 j9puHgaNvpb1sY_XsgqlVw ```
-EhAusH2mq9Mp3BRgo6ncpQ `./test.js` now includes the build, a static imports check for wasm, 46 MoonBit unit tests, byte bridge tests, a generated-file drift check, workerd baseline routing tests, and integration tests that auto-detect a local Valkey / PostgreSQL instance (explicitly marked as skipped when no service is running). Integration tests can be configured via environment variables: `VALKEY_HOST`, `VALKEY_PORT` (default `127.0.0.1:22100`), `PG_HOST`, `PG_PORT` (default `127.0.0.1:25432`), `PG_DATABASE`, `PG_USER`, `PG_PASSWORD`.
-LZeRuNRMzqt57I4PvAVXPQ Example local test services:
+C4KEIGfdP6EhOFEOLu_0JQ `./test.js` now includes a release build, wasm-opt compression, wasm static import checks, `moon check --target wasm-gc --deny-warn` (zero-warning check), 54 MoonBit unit tests, byte-bridge tests, generated-file drift checks, and the `workerd` index-page version-endpoint test.
+Kqn3LDwMhIEhrp5as0brlQ The current demo wasm, optimized with `moon-wasm-opt`, is approximately 89.2 KB (36.5 KB with Brotli), including PostgreSQL Wire v3 (with SCRAM and MD5), a RESP3 client, and index-page version-detection exports.
+j8dQ5OtO2sJZ8qjUyhevrw To add a new sub-package in the workspace with a single command—following the unified package structure, multilingual `README.mdt` conventions, and `.moonignore` configuration—run the scaffolding script:
 IvYB-8GN3Em4pXgppeN0-w ```sh
-dcvYqa8ZEpVlIaRxS3yrXg redis-server --port 22100 --save '' --appendonly no --daemonize yes
-s4iQlpCX9VfmbREjV8p88g docker run -d --name mooncf-pg -p 127.0.0.1:25432:5432 \
-6As3leLekKULxd8lJw0tOw -e POSTGRES_USER=demo -e POSTGRES_PASSWORD=local-secret -e POSTGRES_DB=demo \
-hEFzwGwo_jjH2M3lN9yBCw -e POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256' postgres:19
+TvNsfjO-cSGT4O_gn-Ja0g ./new.js mypkg "Brief package description"
 j9puHgaNvpb1sY_XsgqlVw ```
-P9vhXCnay6K7ERGlFpTKBA The full demo wasm, after `moon-wasm-opt` optimization, is approximately 136.6 KB (48.8 KB Brotli) and includes PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and homepage version information.
 NgYqHQ4g2wjU6f45iWznsw Deployment uploads `index.js`, `wasm.js`, `bytes.js`, `socket.js`, `crypto.js`, and `mooncf.wasm` via `./dist.js`, and enables the `wasm_esm_integration_builtins` compatibility flag; connection parameters for `/pg`, `/valkey`, and `/cache` are passed as query parameters, so no additional bindings are required.
 ykLYTspy865uYdn6tHVV0Q # 6. References
 SXkRG4Lkk-j-i_5-TFCuMw [MoonBit Official Blog: JS String Builtins Support Notes](https://www.moonbitlang.com/blog/js-string-builtins)

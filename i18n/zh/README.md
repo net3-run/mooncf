@@ -439,12 +439,12 @@ moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
 
 ```js
 // conf/cf/PG.js
-export const PG_HOST = 'example.neon.tech'
-export const PG_PORT = '5432'
-export const PG_DB = 'neondb'
-export const PG_USER = 'neondb_owner'
-export const PG_PASS = 'replace-with-password'
-export const PG_TLS = 'direct' // off | starttls | on/direct
+export const PG_HOST = 'example.neon.tech',
+  PG_PORT = '5432',
+  PG_DB = 'neondb',
+  PG_USER = 'neondb_owner',
+  PG_PASS = 'replace-with-password',
+  PG_TLS = 'direct'; // off | starttls | on/direct
 ```
 
 - `CF.js` 导出 `CF_NAME = 'mooncf-app'`；`VALKEY.js` 导出 `VALKEY_HOST/PORT/USER/PASS/TLS`。`conf.example/` 提供同名占位文件。

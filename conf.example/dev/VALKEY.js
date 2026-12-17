@@ -1,5 +1,5 @@
-export const VALKEY_HOST = '127.0.0.1'
-export const VALKEY_PORT = '22100'
-export const VALKEY_USER = ''
-export const VALKEY_PASS = ''
-export const VALKEY_TLS = 'off'
+export const VALKEY_HOST = '127.0.0.1',
+  VALKEY_PORT = '22100',
+  VALKEY_USER = '',
+  VALKEY_PASS = '',
+  VALKEY_TLS = 'off';

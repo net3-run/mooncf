@@ -7,7 +7,7 @@ A MoonBit `wasm-gc` toolkit and demo project for Cloudflare Workers / `workerd`.
 - **`cfvk`** (`3tieto/cfvk`): Valkey / Redis client, **RESP3 only**, including incremental decoder, KV/collection commands, Pipeline, and `MULTI`/`EXEC`.
 - **`mooncf`** (`3tieto/mooncf`): Demo Worker (`/pg`, `/valkey`, `/cache`) and baseline examples (JS String Builtins zero-copy, JSPI async `fetch`, `cloudflare:sockets` TCP).
 
-The full demo wasm is approximately 136.6 KB after `moon-wasm-opt` optimization (Brotli 48.8 KB).
+The full demo wasm, optimized with `moon-wasm-opt`, is approximately 89.2 KB (36.5 KB with Brotli).
 
 ## 1. Background
 
@@ -427,7 +427,7 @@ Two categories of passes must not be enabled: `--gto` / `--remove-unused-types` 
 
 #### Automated Testing and Deployment
 
-`./test.js` performs the build and size verification, `wasm:js-string` static checks, 46 MoonBit unit tests, byte-bridge tests, drift checks for the two generated files, the homepage `workerd` test, and legacy-route cleanup checks (10 checks in total at present). `./dist.js` handles production deployment and verifies the homepage against real PostgreSQL and Valkey instances.
+`./test.js` performs build and size verification, `wasm:js-string` static checks, a `moon check --target wasm-gc --deny-warn` zero-warning check, 54 MoonBit unit tests, byte-bridge tests, drift checks on two generated files, and the index-page `workerd` test (10 checks in total). `./dist.js` handles production deployment and verifies the index page against a real PostgreSQL and Valkey instance.
 
 Live deployment is handled by `./dist.js` and `lib/cloudflare.js` calling the Cloudflare Workers REST API v4 directly, with no need to install `wrangler`. Before deploying, export `CF_ID` and `CF_TOKEN` in `~/.config/token/cf.js` (or specify a path via `CF_CONFIG`):
 
@@ -439,12 +439,12 @@ Live deployment is handled by `./dist.js` and `lib/cloudflare.js` calling the Cl
 
 ```js
 // conf/cf/PG.js
-export const PG_HOST = 'example.neon.tech'
-export const PG_PORT = '5432'
-export const PG_DB = 'neondb'
-export const PG_USER = 'neondb_owner'
-export const PG_PASS = 'replace-with-password'
-export const PG_TLS = 'direct' // off | starttls | on/direct
+export const PG_HOST = 'example.neon.tech',
+  PG_PORT = '5432',
+  PG_DB = 'neondb',
+  PG_USER = 'neondb_owner',
+  PG_PASS = 'replace-with-password',
+  PG_TLS = 'direct'; // off | starttls | on/direct
 ```
 
 - `CF.js` exports `CF_NAME = 'mooncf-app'`; `VALKEY.js` exports `VALKEY_HOST/PORT/USER/PASS/TLS`. `conf.example/` provides placeholder files with the same names.
@@ -509,40 +509,47 @@ import {
 | `src/worker/socket.js` / `crypto.js` / `bytes.js` | Thin host glue exposed to wasm via JSPI |
 | `tool/gen_valkey.mjs` / `gen_pg_types.mjs` | Generates `cfvk/cmd_generated.mbt` and `cfpg/type_generated.mbt` |
 
-### Asynchronous Model
+### Async and JSPI Model
 
-The library's public API is written in MoonBit `async fn`, for example `@pg.connect`, `PgClient::query`, `@valkey.connect`, `@valkey.set`, `@valkey.pipeline`. Host I/O and WebCrypto are wrapped with `WebAssembly.Suspending` on the JS side; the MoonBit side invokes them with a synchronous appearance, and V8 JSPI suspends and resumes the Wasm stack at the boundary. Worker export entry points drive async functions via `@rt.run_noraise(() => { ... })`.
+The public APIs of the core client libraries `@pg` (`3tieto/cfpg`) and `@valkey` (`3tieto/cfvk`) all maintain synchronous function signatures, e.g. `@pg.connect`, `PgClient::query`, `@valkey.connect`, `@valkey.set`, `@valkey.pipeline`. Host I/O and WebCrypto are wrapped with `WebAssembly.Suspending` on the JS side, so the MoonBit side need not wrap every query in an extra `@rt.run_noraise` layer or allocate an `async` closure state machine—V8 JSPI automatically suspends and resumes the Wasm stack at the host boundary.
+
+If you need to split sub-tasks internally in MoonBit for cooperative concurrency scheduling, you can import the optional package `3tieto/cfcore/rt` as needed.
 
 ### PostgreSQL Example
 
 ```moonbit
-#export_name("pg_demo")
-pub fn pg_demo(host : String, database : String, user : String, password : String) -> String {
-  @rt.run_noraise(() => {
-    let client = @pg.connect(
-      host,
-      port=5432,
-      database=database,
-      user=Some(user),
-      password=Some(password),
-      tls=@socket.TlsMode::StartTls,
-      connect_timeout_ms=5000,
-      timeout_ms=5000,
-    ) catch {
-      @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: " + msg
-      @pg.PgServerError(err) => return "PG_SERVER_ERROR: " + err.message
-      @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: " + msg
-      @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: " + msg
-    }
-    defer client.close()
-    let result = client.query(
-      "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data",
-      params=[@pg.text("Hello"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff")],
-    )
-    let row = result.rows[0]
-    let name = match row[0].as_text() { Some(s) => s; None => "" }
-    "name=" + name + "|columns=" + result.column_names().join(",")
-  })
+#export_name("pg_version")
+pub fn pg_version(
+  host : String,
+  port : Int32,
+  database : String,
+  user : String,
+  password : String,
+  tls_mode : Int32,
+) -> String {
+  let client = @pg.connect(
+    host,
+    port=port,
+    database=database,
+    user=Some(user),
+    password=Some(password),
+    tls=@socket.TlsMode::from_int(tls_mode),
+    connect_timeout_ms=5000,
+    timeout_ms=5000,
+  ) catch {
+    @pg.PgAuthError(msg) => return "PG_AUTH_ERROR: \{msg}"
+    @pg.PgServerError(err) => return "PG_SERVER_ERROR: \{err.message} (\{err.code})"
+    @pg.PgTransportError(msg) => return "PG_TRANSPORT_ERROR: \{msg}"
+    @pg.PgProtocolFailure(msg) => return "PG_PROTOCOL_ERROR: \{msg}"
+  }
+  defer client.close()
+  let result = client.query(
+    "SELECT $1::text AS name, $2::int AS n, $3::bool AS flag, $4::bytea AS data, $5::text AS empty",
+    params=[@pg.text("Hello"), @pg.int(42L), @pg.boolean(true), @pg.bytes(b"\x00\xff"), @pg.null()],
+  )
+  let row = result.rows[0]
+  let name = row[0].as_text().unwrap_or("")
+  "name=\{name}|columns=\{result.column_names().join(\",\")}"
 }
 ```
 
@@ -586,19 +593,15 @@ bun tool/gen_pg_types.mjs          # Generate cfpg/type_generated.mbt
 bun tool/gen_valkey.mjs --check    # Check whether generated files are in sync
 ```
 
-`./test.js` now includes the build, a static imports check for wasm, 46 MoonBit unit tests, byte bridge tests, a generated-file drift check, workerd baseline routing tests, and integration tests that auto-detect a local Valkey / PostgreSQL instance (explicitly marked as skipped when no service is running). Integration tests can be configured via environment variables: `VALKEY_HOST`, `VALKEY_PORT` (default `127.0.0.1:22100`), `PG_HOST`, `PG_PORT` (default `127.0.0.1:25432`), `PG_DATABASE`, `PG_USER`, `PG_PASSWORD`.
+`./test.js` now includes a release build, wasm-opt compression, wasm static import checks, `moon check --target wasm-gc --deny-warn` (zero-warning check), 54 MoonBit unit tests, byte-bridge tests, generated-file drift checks, and the `workerd` index-page version-endpoint test.
 
-Example local test services:
+The current demo wasm, optimized with `moon-wasm-opt`, is approximately 89.2 KB (36.5 KB with Brotli), including PostgreSQL Wire v3 (with SCRAM and MD5), a RESP3 client, and index-page version-detection exports.
+
+To add a new sub-package in the workspace with a single command—following the unified package structure, multilingual `README.mdt` conventions, and `.moonignore` configuration—run the scaffolding script:
 
 ```sh
-redis-server --port 22100 --save '' --appendonly no --daemonize yes
-
-docker run -d --name mooncf-pg -p 127.0.0.1:25432:5432 \
-  -e POSTGRES_USER=demo -e POSTGRES_PASSWORD=local-secret -e POSTGRES_DB=demo \
-  -e POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256' postgres:19
+./new.js mypkg "Brief package description"
 ```
-
-The full demo wasm, after `moon-wasm-opt` optimization, is approximately 136.6 KB (48.8 KB Brotli) and includes PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and homepage version information.
 
 
 Deployment uploads `index.js`, `wasm.js`, `bytes.js`, `socket.js`, `crypto.js`, and `mooncf.wasm` via `./dist.js`, and enables the `wasm_esm_integration_builtins` compatibility flag; connection parameters for `/pg`, `/valkey`, and `/cache` are passed as query parameters, so no additional bindings are required.

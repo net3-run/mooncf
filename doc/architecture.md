@@ -90,7 +90,7 @@ mooncf Worker
 
 ## 四点五、配置与一键部署
 
-- 私有配置在 `conf/`，目录结构与 `conf.example/` 一致：`cf/CF.js`（`CF_NAME`）、`cf/PG.js`（`PG_HOST/PORT/DB/USER/PASS/TLS`）、`cf/VALKEY.js`（`VALKEY_*`）以及 `dev/` 本地配置。每个文件使用 `export const XX = ...` 导出扁平环境变量，不引入字典或协议 DSL。
+- 私有配置在 `conf/`，目录结构与 `conf.example/` 一致：`cf/CF.js`（`CF_NAME`）、`cf/PG.js`（`PG_HOST/PORT/DB/USER/PASS/TLS`）、`cf/VALKEY.js`（`VALKEY_*`）以及 `dev/` 本地配置。每个文件用单个 `export const A = ..., B = ...;` 合并声明扁平环境变量，不引入字典或协议 DSL。
 - `./init.sh` 克隆/更新 `git@atomgit.com:net3/mooncf.conf.git` 到 `conf/`（可用 `MOONCF_CONF_URL` 覆盖）。
 - `./dev.js` 读取 `conf/dev` 生成 `workerd.dev.capnp` 环境变量绑定；`./dist.js` 读取 `conf/cf` 上传 Worker 与环境变量（密码字段用 `secret_text`）并运行线上测试（含 `online-pg`/`online-valkey`/`online-cache`）。
 
