@@ -535,6 +535,7 @@ Valkey support is RESP3 only. Command builders in `cfvk/cmd_generated.mbt` are g
 | `GET` | `/valkey-ping?...` | `HELLO 3` handshake then `PING` |
 | `GET` | `/valkey-collections?...` | Hash/List/Set/ZSet/SCAN demo |
 | `GET` | `/valkey-pipeline?...` | Pipeline and MULTI/EXEC/DISCARD |
+| `GET` | `/db-version` | Returns online PostgreSQL `version()` and Valkey `INFO server` version info; also `/pg-version` and `/valkey-version` |
 | `GET` | `/cache?key=...&redis_host=...&redis_port=...&pg_host=...&pg_port=...&database=...&user=...&password=...` | Cache-aside demo: first call `hit=false|source=pg`, second `hit=true|source=valkey` |
 
 ### Codegen and Tests

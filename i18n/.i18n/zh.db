@@ -12556,3 +12556,1199 @@ _wbjqLS4omX8gkOYXfOYLA [Cloudflare workerd ઓપન-સોર્સ રિપ�
 vhl05MzZPZOuoo76j6LROg [Cloudflare Workers ડોક્યુમેન્ટેશન: TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
 jjwv0IG3jgLHHuNY3VhM6w [Cloudflare Workers ડોક્યુમેન્ટેશન: Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
 3in7goloSO7soSPgEbaZDg [mooncf ઓનલાઇન ડેમો એડ્રેસ](https://mooncf-app.5kk.workers.dev/)
+@README.md/zh-TW/J1w7GLtdnqCsoNjA6FQwEA
+3YyOtSM_c7kzx48L9kxvug # mooncf
+eS4Vpk3hhWgbGfkBKV8XZg MoonBit `wasm-gc` 與獨立 `workerd` 的最小實踐工程。當前已跑通 HTTP 路由、JS String Builtins 零拷貝字串、JSPI 異步 `fetch` 與 `cloudflare:sockets` TCP 連線，優化後 `.wasm` 體積為 4.0 KB（Brotli 壓縮後 1.8 KB）。
+8-8HMCn0YPDHLUJ6wBF-1w 在此基線之上，專案下一步將基於 Cloudflare `connect()` 封裝給 MoonBit `wasm-gc` 使用的 PostgreSQL（Wire Protocol v3）與 Redis（RESP2 / RESP3）原生連線函式庫。
+vB6BP5aWUkj15hnjk6sb2w # 一、背景
+mJ0ieOC7v-m1FtllEK-j9A Cloudflare Workers 及其開源執行時 `workerd` 運行在 V8 Isolates 上，對腳本包體大小和冷啟動耗時有嚴格限制。在這樣的環境下引入非 JavaScript 語言，過去主要卡在三件事上：
+VTW37v16g0PVjKv0kd-KoQ **執行時體積**：帶垃圾回收的語言（例如 Go）通常要將執行時和 GC 一起打進 `.wasm`，體積往往達到數 MB；Rust 體積雖小，但業務邏輯中需要處理所有權與 `wasm-bindgen` 膠水。
+Mpbv-S1fR-iMnSDQ0OzeXw **字串編解碼開銷**：傳統 Wasm 沒有原生字串型別，每次 JS 與 Wasm 互相傳字串都要在線性記憶體中做 UTF-8 / UTF-16 轉換與記憶體拷貝。
+CK_LtRM_Yf0z5LRb1oURsg **異步 I/O 適配**：邊緣邏輯大量依賴 `fetch` 與網路連線，傳統同步 Wasm 無法直接等待 JS `Promise`，改用 Asyncify 插樁又會放大產物體積。
+OUM4aJXT7Pk2iBBn0wKOjQ MoonBit 與三項 WebAssembly 特性同時解決了這三類問題：
+AEmDj7eNSQHbpWXrtxn2mA **WasmGC**：物件佈局與垃圾回收直接交給宿主 V8 引擎負責，不需要在 `.wasm` 中打包執行時。
+Qlt8sJRsCINYGIgxqHD3tg **JS String Builtins**：透過 `wasm:js-string` 和 `wasm:js/string-constants`，讓 MoonBit `String` 直接對應 V8 中的 JS 字串物件，實現零拷貝傳參和返回。
+dUpfBZv96EhqB4r6-2JfuA **JSPI（JavaScript Promise Integration）**：透過 `WebAssembly.Suspending` 和 `WebAssembly.promising`，由 V8 掛起和恢復 Wasm 呼叫堆疊，使 MoonBit 可以用普通同步寫法呼叫宿主的異步 API。
+T-XRNFXfZVnuKaIRmSKVAQ 早期 `workerd` 在載入靜態 `.wasm` 模組時沒有傳入 JS String Builtins 所需的編譯選項，導致帶有 `wasm:js-string` 的模組例示化失敗。新版 `workerd`（本文驗證版本 `workerd@1.20261216.1` / V8 `16.0.141.12`）新增了 `wasm_esm_integration_builtins` 相容性標誌，同時原生提供 JSPI，使這套組合可以在本地和線上完整運行。
+cNK8145dKd_KQ_ICoOlXLA # 二、目標
+KchkO6xcMu5v0P8hAQ-RZQ 提供一個可直接拆解和重用的 MoonBit `wasm-gc` + `workerd` 最小工程模板。
+RNjA9Gfhg8W2cqnh41Hc-A 驗證 `JS String Builtins` 在 ASCII、中文與 Emoji 代理對上的零拷貝互通。
+LBA2Qh-wkCXWohAMcznnHA 驗證透過 JSPI 橋接異步 `fetch` 與 `cloudflare:sockets` 出站 TCP 連線。
+FpLI6oJygC_825aWqcDqFw 給出 `moon-wasm-opt` 體積裁減參數、本機自動化測試與 Cloudflare API 發佈腳本，為後續封裝 PostgreSQL / Redis 連線函式庫打好基礎。
+iMk1z6Xvmnn70Qu6co3BMA # 三、結構與工具鏈
+8PPqd276qIYEoRJu2qdOoA # 呼叫關係
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+FlqRpwfRWgmh_PVVSkOIhQ Client["HTTP Client (curl / 瀏覽器)"] --> Index
+lGkMu5bYkhtv6wpSH2UldQ subgraph Workerd["workerd (127.0.0.1:8787 / Cloudflare Workers)"]
+4Sqht0LMydJa7Ssqyks8Fg Index["src/worker/index.js — HTTP 路由"]
+k8VL0pgyw153Zpl6A2EShA WasmJS["src/worker/wasm.js — JSPI 封裝 (promising / Suspending)"]
+1lJ8zstGDaDYV1Wdj9hLXw Wasm["mooncf.wasm — MoonBit wasm-gc (4.0 KB)"]
+TANJBRpwvnKXPtQQdHUYyQ Upstream["src/worker/upstream.js — UPSTREAM Service Binding"]
+alFQSy-TzuWb2yvmhTM85w TcpJS["src/worker/tcp.js — cloudflare:sockets"]
+RqbtJ32ttHHveBThUJiJHQ Index -->|"呼叫導出函數"| WasmJS
+FHvN8sRYYGevW-QXVuOOTQ WasmJS <-->|"零拷貝 String (JS String Builtins)"| Wasm
+cHiwgXrshFChHai1917BuA Wasm -.->|"env.fetch (JSPI 掛起/恢復)"| Upstream
+Jqb0v7ObjZUQVOg4wiUJfA Wasm -.->|"env.tcp (JSPI 掛起/恢復)"| TcpJS
+rpfE0KLNyXrnsBzeGhcCaA end
+m7v3hGNWB3JO7iW1UsDzhg TcpJS -->|"connect() 出站 TCP"| TcpSrv["TCP 服務 (127.0.0.1:19999 / 公網)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+qGaDpkCSXQESWJER8cCvGw `index.js` 負責接收請求與分發路由，`wasm.js` 負責例示化 `.wasm` 並用 JSPI 橋接異步能力，字串加工和結果組裝運行在 `_build/mooncf.wasm` 中。
+444GUBdwpI1p_tFgApnfCQ # 目錄清單
+IlhqBDmY6l_pl4v84yXMfA **MoonBit 原始碼（`src/`）**
+WZjAbD6XyZinadJ-G4puqQ `src/moon.pkg`：根套件設定，宣告 `foreign_library` 型別與 `wasm-gc` 連結選項
+rk2nJWrAGf0HaovAk2SowQ `src/app.mbt`：匯出 `hello` / `analyze` / `fetch_summary` / `tcp_exchange`
+p8FsK_VJ9ifN0oWphE6uUQ `src/text/`：`text.mbt` 與 `moon.pkg`，字串拼接與 Unicode 分析
+5bL3_G6VYN7Qf2RY12Vtig `src/fetch/`：`fetch.mbt` 與 `moon.pkg`，匯入 `env.fetch` 並回應摘要
+lh1xsZXvPezdCRT2w4ktrA `src/tcp/`：`tcp.mbt` 與 `moon.pkg`，匯入 `env.tcp` 並傳回 TCP 回應摘要
+xvVujCtCA8b3NtaMrTjNag **Worker 主機層（`src/worker/`）**
+oFeM6GWOGPSENn4XhQhakQ `src/worker/index.js`：`workerd` 入口與 HTTP 路由
+77uLNqoFHTQmD4D15ZYUfQ `src/worker/wasm.js`：實例化 wasm，並用 JSPI 包裝 `fetch` / `tcp`
+kDXve7fZi5kC1ayYxbLX_w `src/worker/tcp.js`：`cloudflare:sockets` `connect()` 讀寫實現
+B8HTzqbKzh3a5oos-tpDcA `src/worker/upstream.js`：帶 `scheduler.wait()` 延遲的上游 Worker
+GGmQ9TajqR39rngpRREFNQ **設定與指令碼（根目錄與 `lib/`）**
+MkZCH6US1nO264v5A5OxDQ `workerd.capnp`：本機獨立 `workerd` 設定
+5ee5y8CHyxt1vhJeFeA-OA `moon.mod`、`package.json`：MoonBit 模組與 Bun 依賴清單
+mSm-wf0EVJhGz3QnGLSqTA `build.js` / `lib/build.js`：編譯 MoonBit、`moon-wasm-opt` 壓縮與 Brotli 容量統計
+U_AsCHGYXDOFTuhrM5a-WA `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`：靜態 imports 檢查與 `workerd` 整合測試
+WyOs_k1Tws7xEhnLwYy-YQ `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`：啟動本機 `workerd` 與 TCP echo 服務
+meZS-hpWIefQbjtPSDxDKw `dist.js` / `lib/cloudflare.js`：透過 Cloudflare API 上傳 Worker 並進行線上驗證
+vSWbEsx0qiEOqGP86gBy7w # 工具鏈版本
+Ym6FO2WiB1ZLCnxw83GtYA | 工具 | 版本 |
+7MW-aXiAPjJl3ysqtOfbDw | MoonBit | `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` |
+UgA7SMDXR3MDnoIIImnXGg | workerd | `workerd 2026-12-16` / `V8 16.0.141.12`（`workerd@1.20261216.1`） |
+Cr3QKRsqG_CId1dWypb8YQ | Bun | `1.4.5` |
+4Z7OqSY4DiTDKjgksbsq_w # 四、一步一步動手
+HZfIXFb4QQ-kC7Sl1I1ktg # 第 1 步：先跑起來
+G5rtY2WCTWYrenmPTxr9Fg 安裝依賴後執行 `./test.js`，確認本機 MoonBit、Bun 與 `workerd` 均可正常協作：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+_JF_O1kXREEVHglAkXkaiQ bun install
+2LjD9R37nvd6rwxBYZcuuA ./test.js
+j9puHgaNvpb1sY_XsgqlVw ```
+APNz-kPllhkqVz_FnOMAVw 測試通過後輸出如下：
+GnmLvQW5ugSKK6rcLVfdxw ```text
+cInP850b2himClbDMJRjag PASSED moon-build-release-wasm-opt: 6.2 KB -> 4.0 KB (saved 2.2 KB, 35.9%), br=1.8 KB
+trzxptARkijb5k5ERP8Wqg PASSED wasm-js-string-builtins-imports
+d4SlizeIfv-vg2GsTAnKTA PASSED workerd-start
+yIfFXL_j_nj5Cu3z-VpGRw PASSED http-root
+72Q0hid6n4GLCs_lhk8QVA PASSED http-hello-unicode-string
+vdh1fyYv-Pebn7hPWnJgiQ PASSED http-echo-post-body
+-N3KQ3IiQORAXfKzcypZUQ PASSED string-analyze-builtins
+xjmd1NJCw63GxZf7hHaL4A PASSED string-analyze-empty
+o50xxMZWRsJLkyl2HGfOdw PASSED async-fetch-jspi
+i0AtTWTOQ_vsw6WEnL6qXQ PASSED tcp-connect-local
+jWZo28F_Jki86sBfuVttAg PASSED http-not-found
+NL1PezeKDWlKaUD9TvKvNg PASSED http-method-not-allowed
+egfEmif1aKhPIjIWWK3N-g SUMMARY passed=12 failed=0 skipped=0
+j9puHgaNvpb1sY_XsgqlVw ```
+wrelyDSCMy54YghAtqbUXA 如需手動請求各個路由，可執行 `./dev.js` 啟動本機服務。該指令碼會同時監聽 `127.0.0.1:8787`（HTTP）與 `127.0.0.1:19999`（TCP echo）：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+REhIfE_7dLe1vXWFpAOndA ./dev.js
+j9puHgaNvpb1sY_XsgqlVw ```
+rIoKabFR5dTB0O_WuBxdDg 隨後可以用 `curl` 驗證介面：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+WukVFbuBtqVqDTLBlv-V5A # 執行時、匯出函式與 JSPI 支援狀態
+e8uY9ssPMgJX5-Hx1BZykw curl http://127.0.0.1:8787/
+5UL20KtMkfqRJ7HIfHu7og # 傳入中文參數，傳回問候字串
+6TKDEkCc21K3f14su-PUJA curl 'http://127.0.0.1:8787/hello?name=MoonBit%20%E4%BD%A0%E5%A5%BD'
+cYOXT6BLRXasr4bDijmXfg # 混合 ASCII、中文與 Emoji 的字串分析
+l4QeCAqW0Ofxj48DR6o2UQ curl 'http://127.0.0.1:8787/analyze?text=Hello%20%E4%B8%96%E7%95%8C%20%F0%9F%91%8B'
+TEiRpFbHQplOVJ3Q5UYA0w # POST 多行文字往返
+EXXl1JMR8UNGDH8Q_vH7wA curl -X POST --data-binary 'line1
+NEbNgvAd03MYcvEPotGIfg 你好 👋' http://127.0.0.1:8787/echo
+NyT6K0FPlLL5iDmZgASEuw # 經 JSPI 異步請求上游延遲介面
+UpHBfMY2px21jFrpyCBFmg curl 'http://127.0.0.1:8787/fetch'
+zYNClnpPmGsRWAlR9R9jsg # 經 JSPI 與 connect() 請求本機 19999 埠 TCP echo 服務
+8XMLcbnbj3i9QGmidEMntA curl 'http://127.0.0.1:8787/tcp'
+3vLBovOCAW6-rdDE-H7WgQ # 經 TCP 向 example.com:80 傳送原始 HTTP/1.0 請求
+VkyHowY8TDFZaDt_-s8XjA curl 'http://127.0.0.1:8787/tcp?host=example.com&port=80&message=GET%20%2F%20HTTP%2F1.0%0D%0AHost%3A%20example.com%0D%0A%0D%0A'
+j9puHgaNvpb1sY_XsgqlVw ```
+sZR4pf5Zp_RD3pTju_vINQ 倉庫程式碼也已部署到 <https://mooncf-app.5kk.workers.dev/>，將上述命令中的 `http://127.0.0.1:8787` 替換為線上位址即可直接存取（線上 TCP 的限制見第 4 步）。
+m-PSzoMCJwiddCSWj8t2fQ # 第 2 步：字串零拷貝（JS String Builtins）
+DxJIOch7RZ1ZzRWh7FcTaw 沒有 JS String Builtins 時，JS 與 Wasm 交換字串需要透過線性記憶體進行編碼轉換與複製。開啟此功能後，MoonBit 的 `String` 直接對應 V8 的原生 JS 字串引用，函式傳參、傳回與字串拼接都不再拷貝線性記憶體。
+Vf6eHjHnOA9b1URBlyntsw 根套件設定檔 `src/moon.pkg` 如下：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-vbHT3Nl_gq0Rn9wWzNK_Q pkgtype(kind: "foreign_library")
+9Keb930daVZpIVlmF_thzQ import {
+bkZxSenbUKEnQSZlWJaBbA "mooncf/src/text" @text,
+hhoMipU2LHkrjSpWNSygnw "mooncf/src/fetch" @fetch,
+tQThzR6bQzaXbMTlHKyZ-w "mooncf/src/tcp" @tcp,
+Tkvea22DZ9BE2vLTJbjjjg options(
+ecjdxzitBWoLx2a-GNi-0A link: {
+2AkWqsXZMYNV5jsVU76tWQ "wasm-gc": {
+z13QCWPjWgoJkwEvTW0cmA "use-js-builtin-string": true,
+5I_mVyfQucY9OtDZq2bqUg "imported-string-constants": "wasm:js/string-constants",
+j9puHgaNvpb1sY_XsgqlVw ```
+bFcE5W_FZYZvQTH8W0fTeg `foreign_library` 表示根套件編譯成供主機呼叫的庫模組。子套件 `src/text/moon.pkg`、`src/fetch/moon.pkg` 與 `src/tcp/moon.pkg` 宣告為 `pkgtype(kind: "library")`，並配置了相同的 `wasm-gc` 連結選項。
+JgWm15PaNtGLLVzXV513hQ `src/app.mbt` 使用 `#export_name(...)` 匯出入口函式，`src/text/text.mbt` 直接使用標準字串方法：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-lgyxvTOfnaX7KbdjEPPyA pub fn hello(name : String) -> String {
+MDzrFgEUgU8bFt9rpWwdEQ "Hello, " + name + "! 👋"
+1KKGCI8PTj5cfKb0ojBUeA pub fn analyze(text : String) -> String {
+He782LAPlpc3esopmbUssw let code_units = text.length()
+kDFZGDTP98HjXpgv1Coolw let code_points = text.char_length()
+eDJUecB90t0SR6O2pare1Q let first = match text.get_char(0) {
+6buW9ivfDp9wtsJcegC31A Some(c) => c.to_string()
+0aKgbxYg-aroVUnPoxWhCg None => "<empty>"
+6eSwJPCqJgpn5jO3TEvKVw let prefix = text.clamped_view(start=0, end=3).to_owned()
+y6w8rdJrgQpIJLAQ3DjcDQ let reversed = text.rev()
+FnAo2U6ZsmfECPzAYQ6xOw "code_units=" +
+DyAGc-BMapB2L6gH2M7Apw code_units.to_string() +
+PsU3VNy2AyMHle23lRbFYA "|code_points=" +
+iMPXu4-BFDJ3bwWNAzUKQQ code_points.to_string() +
+LAWx6_HyEABagOt80Tkx_A "|first=" +
+EcbC90qmRGdXbwgUxRECkw first +
+O555ZiOsV459Mn_j-1IR5g "|prefix=" +
+4YwwKBFTLySZjqMdGxS1nQ prefix +
+ZM6tObBZZWYxTTFdt61KNQ "|reversed=" +
+yEqo0kzJ4Xbp4zDy62x75A reversed
+j9puHgaNvpb1sY_XsgqlVw ```
+StpYFNSng0i0ha_Ulmh4Og 傳入 `"Hello 世界 👋"` 時，`/analyze` 傳回 `code_units=11|code_points=10|first=H|prefix=Hel|reversed=👋 界世 olleH`。Emoji `👋` 佔 2 個 UTF-16 代碼單元，因此 `length()` 為 `11`，以 Unicode 碼點計數的 `char_length()` 為 `10`，`rev()` 也不會拆壞代理對。
+LChkuIfqXBsFjqsTh1HazQ 主機側必須在 `workerd.capnp` 中開啟相容性標誌：
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+NwKNFQvS-2_9w1NyG96P_Q compatibilityDate = "2026-12-01",
+sHJwB_9s2krce_ZnZg4smA compatibilityFlags = ["wasm_esm_integration_builtins"],
+j9puHgaNvpb1sY_XsgqlVw ```
+RExFGDCzQYHxEkCgQwugFw 若缺少此標誌，`workerd` 會把 `wasm:js-string` 當成一般 import 搜尋，導致實例化失敗。
+J1BaDlWWDJIfxl7kbzRldw 用 `lib/wasm.js` 解析 `_build/mooncf.wasm` 可以看到全部靜態 imports：
+GnmLvQW5ugSKK6rcLVfdxw ```text
+C0Ss7UZmfQzDHTxrjTrwNQ env.fetch
+wB8EQDicHGcffSdD6cIimg env.tcp
+_0LHHqS0iR7-Llx9o5z6Ug wasm:js-string: length, charCodeAt, concat, fromCodePoint, fromCharCodeArray
+7CljL92Kysh7ajxAiFTFTA wasm:js/string-constants: 18 個字串常量 global
+j9puHgaNvpb1sY_XsgqlVw ```
+c2kgAI5aU_v7NEI3BBlOAQ 而在 `workerd` 執行時存取 `GET /`，`WebAssembly.Module.imports()` 只會傳回 `env`，因為 builtins 與字串常量已由 embedder 直接提供。
+tD0Hg5HOTmoULg5FaxauCg # 第 3 步：異步 `fetch`（JSPI）
+IF5mM7_3BNAv-TchCsgIcA `moonbitlang/core/async` 目前沒有 `wasm-gc` 事件迴圈實現，直接呼叫 `@async.sleep` 會回報 `sleep() is unimplemented on WASM backend`。本專案採用 JSPI 接入異步 I/O：MoonBit 側維持同步函式寫法，等待期間由 V8 掛起與恢復 Wasm 呼叫堆疊。
+doEW__viRbYQpI5_tLmbkw 先在 `src/fetch/fetch.mbt` 中按同步簽名聲明宿主導入函數 `env.fetch`：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+yZ4GhfcRJO9Mrc3rVT9P6g fn host_fetch(path : String) -> String = "env" "fetch"
+gS9hf8l2YDw9NtEjZh-ouQ pub fn summarize(path : String) -> String {
+GBX93fLFT6JU0fGgJvnqog let body = host_fetch(path)
+6S7BvPO6UeOoe82UzceB1Q let size = body.length()
+aXQlouLiHDazyoYH71Fe7w let preview = body.clamped_view(start=0, end=32).to_owned()
+okd9nUTOvIMgoJwLNPOftQ "moonbit-fetched(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+n4e4k65Oj5w1cyJWR8H9lg 接著在 `src/worker/wasm.js` 兩側做好 JSPI 包裝：異步導入用 `WebAssembly.Suspending` 包裝，異步入口用 `WebAssembly.promising` 匯出為返回 `Promise` 的函數：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+sPRsNlmhjTbw2LozUu5FOw const imports = {
+jtWfcGkj1FWRqelSn60Rhg env: {
+Ip7-a_swdQc8OqURxZTzXQ fetch: new WebAssembly.Suspending(async (path) => {
+jDzZjhhjl8uGMJYdmfMgyg const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
+GusVr6G_2xnp-IDPxEa73A return await response.text();
+S_tpXwRXqZWQP-1TCbfBDA tcp: new WebAssembly.Suspending(async (host, port, request) => {
+4o0QiHoloUtC_B_SAO0f5g try {
+I9h6CGWv8Pqtq_8PlbjtzQ return await tcpExchange(host, port, request);
+SiQwEVgbF21D0seUInBxwg } catch (error) {
+uyjfqo1XN95cRjCoqAGCUA return "TCP_ERROR: " + String(error?.message ?? error);
+vBztLbIbHYxgM45Ckam4vA const instance = new WebAssembly.Instance(wasmModule, imports);
+RWDU9abFYn0FozzfCquMQw const ex = instance.exports;
+7Ed4YcMW-e1t_nbzZzCN0g return {
+97x2Y6M-YS3cL7-522vkgA hello: ex.hello,
+2R07NULW5uCLtC4sKgy-pQ analyze: ex.analyze,
+_cJBOekEMndzESUxe4z0jA fetchSummary: WebAssembly.promising(ex.fetch_summary),
+WzQ-JQ6ut0fCkboP3Vz_6w tcpExchange: WebAssembly.promising(ex.tcp_exchange),
+j9puHgaNvpb1sY_XsgqlVw ```
+ltS2YPYjVYlujdewDMWvlg 為了驗證掛起與恢復過程，`src/worker/upstream.js` 使用 `await scheduler.wait(ms)` 構造真實的異步延遲：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+mXD3EUb9cJYvKqGhB3Vrww export default {
+6SgTx7AKHZhgtfzJoAN_OA async fetch(request) {
+QnTSiJ-gTLpCGIBvt8f3TA const url = new URL(request.url);
+v0xtGNaUKdhXHnbccsRaUg if (url.pathname !== "/delay") {
+0yh2Oe56oAaraJ0nv5xcng return Response.json({ error: "not_found" }, { status: 404 });
+aJpkWG2oteDktTjuoLHMXA const ms = Number(url.searchParams.get("ms") ?? 200);
+QzKUX6jQAMZ8GqQ2-5wCqw const body = url.searchParams.get("text") ?? "upstream ok";
+7JTrf0CHrpqsKzBZqRMPsw await scheduler.wait(ms);
+ga9dprrDKGltp5I1cATXjg return new Response(body, {
+6-25RmsuwgYX_k3QHDA70g headers: { "content-type": "text/plain; charset=utf-8" },
+j9puHgaNvpb1sY_XsgqlVw ```
+CrzQnhNpArppSFD7ZprTKg 請求 `/fetch?path=/delay?ms=300&text=...` 時，V8 透過 `fetchSummary` 進入 Wasm，呼叫 `host_fetch` 命中 `Suspending` 導入後掛起目前棧幀；待 `upstream.js` 回應返回，V8 恢復棧幀繼續執行 `summarize` 並最終兌現 `Promise`。
+o6VVQDgJ62iplXY69vVgMg # 第 4 步：原生 TCP（`cloudflare:sockets`）
+jqQcPrH-8CdW7RMEie4d-w 出站 TCP 複用同一套 JSPI 機制。`src/tcp/tcp.mbt` 宣告 `host_tcp` 匯入，並擷取前 64 個字元傳回摘要：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+d_0RU8qgmnD7zWbjNsXBTw fn host_tcp(host : String, port : Int32, request : String) -> String = "env" "tcp"
+TUK4Ioh067lk3ktQ_G2MmQ pub fn exchange(host : String, port : Int32, request : String) -> String {
+dGItQAf5pewT4R4IT3VeXg let response = host_tcp(host, port, request)
+UtJWlmOAQha5mmbV_wT_Qg let size = response.length()
+L8w2_JsEHBl6te10QTWrkA let preview = response.clamped_view(start=0, end=64).to_owned()
+4cnwfaCzeBUUr8D_mJgmZg "moonbit-tcp(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+2vKW1atv_ty4X0VkNPPFBA `src/worker/tcp.js` 呼叫 Cloudflare Workers 的 `connect()` 建立連線並讀寫流資料，單次讀取上限為 `MAX_BYTES = 65536`，結束時在 `finally` 中關閉 socket：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+9OcZHbxENITehy5bvhRtrQ import { connect } from "cloudflare:sockets";
+YmJnNYXUzw2ytU9Qeb7Gew const socket = connect({ hostname: host, port }, { secureTransport: "off" });
+4o0QiHoloUtC_B_SAO0f5g try {
+wqBEQLymiRqgoCFkJ93pPg await socket.opened;
+uORWT45VHFnUnD_qkt_3eQ const writer = socket.writable.getWriter();
+lRsuGQMuy4CCgyYV1WAo7Q await writer.write(encoder.encode(request));
+8uGz8EJ_NygfHaMbHfOl3Q const reader = socket.readable.getReader();
+1rYuDMxglhLzOH4xpykp1w } finally {
+PbeVf4uQCUKb73T4OczWtg socket.close();
+j9puHgaNvpb1sY_XsgqlVw ```
+_5fDMmxBusrGmKBt5xWOYw `src/worker/wasm.js` 對 `tcpExchange` 加了 `try/catch`，遇到連線異常會向 MoonBit 傳回 `"TCP_ERROR: <錯誤訊息>"`。
+np03Q-MGWKSw_Hw9z3Em7Q 本機執行需要允許 `workerd` 存取本機回圈與網路。`workerd.capnp` 配置了 `internet` 服務：
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+UlN6U0-HApgaFxpHo-f2cg ( name = "internet",
+QwtpopjawQ951I9P2wxK-g network = (
+2CA9dFGxv3MUXaBK4rGA5g allow = ["public", "private", "local"],
+j9puHgaNvpb1sY_XsgqlVw ```
+qV-O-BsTVsyFTIR8RmcXVg 配套的 `lib/tcp-server.js` 監聽 `127.0.0.1:19999`，收到資料後回寫 `"echo:" + payload` 並關閉連線。本機獨立 `workerd` 下 `/tcp` 測試全部通過；目前測試帳號在 Cloudflare 線上執行 `connect()` 傳回 `TCP_ERROR: proxy request failed`，因此 `./dist.js` 預設跳過線上 TCP 校驗，可透過 `CF_TEST_TCP=1 ./dist.js` 強制執行。
+531mxmFIoCZcLErFKjJKgA # 第 5 步：體積優化（`moon-wasm-opt`）
+YtXEdjbWMYa7A79Sz36UNw `lib/build.js` 在 `release` 編譯之後，呼叫 MoonBit 工具鏈自帶的 `moon-wasm-opt`（Binaryen 125）做二次優化：
+NYyrP3lZVUwWjL-QEKlAmQ | 階段 | 大小 |
+uZ967RSJjCE0PhQqdkFlZg | debug | `14.9 KB` |
+Y5VhSxJCnp9g13yhZ4ILIQ | release | `6.2 KB` |
+-uhifyu5cyzzjZQJloAieA | release + `moon-wasm-opt` | `4.0 KB`（減少 2.2 KB，降幅 35.9%） |
+FAIAlgk0S5hz9f8FlomRKA | Brotli 壓縮後 | `1.8 KB` |
+rqpJW7tkEy8glWjjpLGweA 使用的命令如下：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+APUoAQqjdjpJ-cGJh6JEXQ moon build --target wasm-gc --release
+kCfLQjukc6gUQMG6FYE5yw moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
+Zq5HO8ATEbGRug3oQlEioA --enable-gc --enable-reference-types --enable-multivalue \
+f9RIkhGB_rtYXXqXch0WXg -O4 --converge --strip-debug --strip-producers --strip-target-features \
+sLEfC8IdXKiQX17TUh8pzw -o _build/mooncf.wasm
+j9puHgaNvpb1sY_XsgqlVw ```
+fzXUmoMCqde8YIFL3mYI-g 參數作用分成三組：
+buH2sWWjk-KeWsryJeY7Ew `--enable-gc --enable-reference-types --enable-multivalue`：開啟 WasmGC、引用類型與多傳回值支援。
+gSF2fD0KNeW6JkfSjjtLig `-O4 --converge`：最高級別優化並迭代至體積不再變化。
+b8v7k4vD_cbboGYxuEQv5A `--strip-debug --strip-producers --strip-target-features`：移除除錯資訊與非執行時中繼資料段。
+x1mEtFJeBKdztFGpNpvapQ 有兩類 pass 不能啟用：`--gto` / `--remove-unused-types` / `--type-merging` 需要 `--closed-world` 假設，會破壞帶宿主 `imports` 的函式庫模組；`--minify-imports` 會改寫匯入名稱，破壞 `workerd` 的模組與內建綁定約定。
+0z3kh6O4nLH3y_cwOkfdNw # 第 6 步：路由、測試與發布
+I3MENHxRTdUZBqIEV8EO6A # HTTP 路由
+GkjCIcb-TvO2outtfkXGPQ | 方法 | 路徑 | 說明 |
+aO5HD65P_QM3wYMTCyD5jA | `GET` | `/` | 執行時、wasm exports 與 JSPI 支援資訊 |
+sQEtIyv70CE1S-pegByung | `GET` | `/hello?name=World` | 字串傳入 MoonBit 拼接問候後傳回 |
+ueG6fw9flatPxrOdxK_t0w | `GET` | `/analyze?text=Hello%20世界%20👋` | UTF-16 長度、碼點數、首字元、前 3 個字元、反轉結果 |
+9dGOJFFIXGAqWOnwiakxow | `POST` | `/echo` | 請求體字串往返（非 POST 傳回 `405`） |
+y55VUxikyDdA5QwFkxECcw | `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit 經 JSPI 呼叫上游 `UPSTREAM.fetch` |
+tW9taSLwhKM2xMsDwyhYJA | `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit 經 JSPI 呼叫 `cloudflare:sockets` |
+sEsj9vuRJhlAzbIsJyvECQ | 其他 | 其他路徑 | 傳回 `404` `{ error: "not_found" }` |
+m_MrGuTpAJpyzs5l43xwxQ # 自動化測試與發布
+-e3AB2P9hCbGLlWs_eDMzQ `./test.js` 依次完成三步驗證：建置並校驗體積縮小、靜態檢查 `wasm:js-string` 5 項匯出與 `wasm:js/string-constants` 常數、拉起 `workerd` 與本機 TCP echo 服務執行 `lib/cases.js` 中的全部 HTTP/JSPI/TCP 用例。
+a6jRZsTt4qAlzORv1jayxQ 線上部署由 `./dist.js` 與 `lib/cloudflare.js` 直接呼叫 Cloudflare Workers REST API v4 完成，不需要安裝 `wrangler`。部署前在 `~/.config/token/cf.js`（或透過 `CF_CONFIG` 指定路徑）匯出 `CF_ID` 與 `CF_TOKEN`：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+2FHQ4xQLtWXqfXa1ePRONg export const CF_ID = "Cloudflare Account ID";
+KjxhZ0R35RnNgXLLwnNwPA export const CF_TOKEN = "具有 Workers 編輯權限的 API Token";
+j9puHgaNvpb1sY_XsgqlVw ```
+9eNCLV3QLJ0snzqMIfpBTw 執行 `./dist.js` 後，腳本會重新編譯優化 `.wasm`，上傳 `mooncf-upstream` 與 `mooncf-app` 並綁定 `UPSTREAM`、開啟兩者的 `workers.dev` 子網域，然後對線上地址執行 `onlineCases` 校驗。
+weVLK3yrnaWgilJvwlM0wg # 常用命令
+VadaRs-VdzC3ZPPyiRn7Fg | 命令 | 說明 |
+asL91_fXIdWPokjTgoKFRQ | `bun install` | 安裝依賴（含 `workerd`） |
+mjV0FasCrfnH3OIvuvkWZg | `./build.js` | 建置、優化並輸出 `.wasm` 與 Brotli 大小 |
+Iz1_ELuyTc73_rDaHU_Acw | `./test.js` | 執行建置、靜態 imports 與本地整合測試 |
+r-uj2K9u8OMU-glL0tEx8Q | `./dev.js` | 啟動本地 `workerd`（`127.0.0.1:8787`）與 TCP echo 服務（`127.0.0.1:19999`） |
+FEvfV4Uxc1A8mZ4RNxTNNQ | `./dist.js` | 發布到 Cloudflare 並跑線上驗證 |
+JxMiRnl3C_jcYaWk5lQ5Hg | `CF_TEST_TCP=1 ./dist.js` | 發布並強制執行線上 TCP 校驗 |
+cnHKOlDaQ8nhRecEJTQqJg # 五、下一步計劃
+Fxe8W59L5o75wFUTA0eYNQ 目前工程已驗證了 `wasm-gc`、JS String Builtins、JSPI 與 `cloudflare:sockets` 的協作方式，後續計劃基於此將能力擴展為獨立的 PostgreSQL 與 Redis 客戶端庫：
+jfeXH_FHO6dToKz4C_QCzQ **位元流傳輸層（`mooncf/socket`）**：將目前單次文字請求改為長連接二進位位元流（`Bytes` / `Uint8Array`）讀寫橋接，支援 `secureTransport: "off" | "on" | "starttls"`、`socket.startTls()` 升級以及逾時處理。
+e7W626B4Cy6alAB66mniHQ **Redis 客戶端（`mooncf/redis`）**：以純 MoonBit 實作 RESP2 / RESP3 串流解析與編碼，支援 `AUTH` / `HELLO`、常用 KV/Hash/List/ZSet 命令、Pipeline 與 `MULTI` / `EXEC`。
+sHQUKhdtDeHeg1Ah8oTxtw **PostgreSQL 客戶端（`mooncf/pg`）**：以純 MoonBit 實作 Wire Protocol v3，包括 `SSLRequest`、`StartupMessage`、Cleartext / MD5 / SCRAM-SHA-256 認證、Simple/Extended Query 參數化查詢、事務與常用類型解碼。
+ykLYTspy865uYdn6tHVV0Q # 六、參考資料
+SXkRG4Lkk-j-i_5-TFCuMw [MoonBit 官方部落格：JS String Builtins 支援說明](https://www.moonbitlang.com/blog/js-string-builtins)
+HTr4-DattJt1KWPlHtkemQ [MoonBit 官方文件](https://docs.moonbitlang.com/en/latest/index.html)
+rdn7zlVSTCpFPcRvjguQYA [WebAssembly GC 提案倉庫](https://github.com/WebAssembly/gc)
+9XBZvgGlvIyqKEqh2bHysA [WebAssembly JS String Builtins 提案](https://github.com/WebAssembly/js-string-builtins)
+I7niAmxzmgq-atm_aZXFYQ [WebAssembly JavaScript Promise Integration (JSPI) 提案](https://github.com/WebAssembly/js-promise-integration)
+DcHP3UwJl-4Ns-CREL5PJg [V8 官方部落格：介紹 WebAssembly JSPI API](https://v8.dev/blog/jspi)
+_wbjqLS4omX8gkOYXfOYLA [Cloudflare workerd 開放原始碼倉庫](https://github.com/cloudflare/workerd)
+vhl05MzZPZOuoo76j6LROg [Cloudflare Workers 文件：TCP 套接字 (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
+jjwv0IG3jgLHHuNY3VhM6w [Cloudflare Workers 文件：相容性標誌](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
+3in7goloSO7soSPgEbaZDg [mooncf 線上演示位址](https://mooncf-app.5kk.workers.dev/)
+@README.md/ja/J1w7GLtdnqCsoNjA6FQwEA
+3YyOtSM_c7kzx48L9kxvug # mooncf
+eS4Vpk3hhWgbGfkBKV8XZg MoonBit `wasm-gc` と独立した `workerd` を用いた最小限の実践プロジェクト。現在、HTTP ルーティング、JS String Builtins によるゼロコピー文字列、JSPI による非同期 `fetch`、および `cloudflare:sockets` TCP 接続が正常に動作しており、最適化後の `.wasm` 容量は 4.0 KB（Brotli 圧縮後 1.8 KB）です。
+8-8HMCn0YPDHLUJ6wBF-1w このベースラインを基に、次のステップでは Cloudflare の `connect()` を基盤として、MoonBit `wasm-gc` で使用可能な PostgreSQL（Wire Protocol v3）および Redis（RESP2 / RESP3）のネイティブ接続ライブラリをカプセル化します。
+vB6BP5aWUkj15hnjk6sb2w # 一、背景
+mJ0ieOC7v-m1FtllEK-j9A Cloudflare Workers およびそのオープンソースランタイム `workerd` は V8 Isolates 上で動作し、スクリプトパッケージのサイズとコールドスタート時間に対して厳しい制限があります。この環境で JavaScript 以外の言語を導入する際、これまで主に以下の3つの課題に直面していました。
+VTW37v16g0PVjKv0kd-KoQ **ランタイムサイズ**：ガベージコレクションを備えた言語（Go など）は通常、ランタイムと GC をまとめて `.wasm` に組み込む必要があり、容量は数 MB に達することがよくあります。Rust はサイズこそ小さいものの、ビジネスロジックでは所有権の処理や `wasm-bindgen` の接着コードが必要です。
+Mpbv-S1fR-iMnSDQ0OzeXw **文字列のエンコード・デコードのオーバーヘッド**：従来の Wasm にはネイティブの文字列型がなく、JS と Wasm が文字列を相互にやり取りするたびに、リニアメモリ内で UTF-8 / UTF-16 の変換とメモリコピーを行う必要がありました。
+CK_LtRM_Yf0z5LRb1oURsg **非同期 I/O の適応**：エッジロジックは `fetch` やネットワーク接続に大きく依存しますが、従来の同期的 Wasm では JS の `Promise` を直接待機できず、Asyncify によるポーリングを導入すると生成物のサイズがさらに膨らんでしまいます。
+OUM4aJXT7Pk2iBBn0wKOjQ MoonBit と3つの WebAssembly 機能がこれら3種類の課題を同時に解決します。
+AEmDj7eNSQHbpWXrtxn2mA **WasmGC**：オブジェクトのレイアウトとガベージコレクションをホストの V8 エンジンに直接任せるため、`.wasm` にランタイムをパックする必要がありません。
+Qlt8sJRsCINYGIgxqHD3tg **JS String Builtins**：`wasm:js-string` と `wasm:js/string-constants` を通じて、MoonBit の `String` を V8 内の JS 文字列オブジェクトに直接対応させ、引数と戻り値のゼロコピーを実現します。
+dUpfBZv96EhqB4r6-2JfuA **JSPI（JavaScript Promise Integration）**：`WebAssembly.Suspending` と `WebAssembly.promising` を用いて V8 が Wasm の呼び出しスタックをサスペンド・レジュームするため、MoonBit は通常の同期的な書き方でホストの非同期 API を呼び出すことができます。
+T-XRNFXfZVnuKaIRmSKVAQ 初期の `workerd` は、静的 `.wasm` モジュールをロードする際に JS String Builtins に必要なコンパイルオプションを渡していなかったため、`wasm:js-string` を含むモジュールのインスタンス化が失敗していました。新バージョンの `workerd`（本稿で検証したバージョン `workerd@1.20261216.1` / V8 `16.0.141.12`）では、`wasm_esm_integration_builtins` 互換性フラグが追加され、同時に JSPI もネイティブで提供されるようになったため、この組み合わせがローカルおよび本番環境で完全に動作するようになりました。
+cNK8145dKd_KQ_ICoOlXLA # 二、目標
+KchkO6xcMu5v0P8hAQ-RZQ 直接分解・再利用可能な、MoonBit `wasm-gc` + `workerd` の最小限プロジェクトテンプレートを提供します。
+RNjA9Gfhg8W2cqnh41Hc-A ASCII、中国語、および絵文字のサロゲートペアにおいて、`JS String Builtins` によるゼロコピーの相互運用を検証します。
+LBA2Qh-wkCXWohAMcznnHA JSPI を介した非同期 `fetch` と `cloudflare:sockets` のアウトバウンド TCP 接続のブリッジを検証します。
+FpLI6oJygC_825aWqcDqFw `moon-wasm-opt` のサイズ削減パラメータ、ローカルの自動テスト、および Cloudflare API 用のリリーススクリプトを提供し、今後の PostgreSQL / Redis 接続ライブラリのカプセル化に向けた基盤を固めます。
+iMk1z6Xvmnn70Qu6co3BMA # 三、構成とツールチェーン
+8PPqd276qIYEoRJu2qdOoA # 呼び出し関係
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+FlqRpwfRWgmh_PVVSkOIhQ Client["HTTP クライアント (curl / ブラウザ)"] --> Index
+lGkMu5bYkhtv6wpSH2UldQ subgraph Workerd["workerd (127.0.0.1:8787 / Cloudflare Workers)"]
+4Sqht0LMydJa7Ssqyks8Fg Index["src/worker/index.js — HTTP ルーティング"]
+k8VL0pgyw153Zpl6A2EShA WasmJS["src/worker/wasm.js — JSPI ラッパー (promising / Suspending)"]
+1lJ8zstGDaDYV1Wdj9hLXw Wasm["mooncf.wasm — MoonBit wasm-gc (4.0 KB)"]
+TANJBRpwvnKXPtQQdHUYyQ Upstream["src/worker/upstream.js — UPSTREAM Service Binding"]
+alFQSy-TzuWb2yvmhTM85w TcpJS["src/worker/tcp.js — cloudflare:sockets"]
+RqbtJ32ttHHveBThUJiJHQ Index -->|"エクスポート関数の呼び出し"| WasmJS
+FHvN8sRYYGevW-QXVuOOTQ WasmJS <-->|"ゼロコピー String (JS String Builtins)"| Wasm
+cHiwgXrshFChHai1917BuA Wasm -.->|"env.fetch (JSPI サスペンド/レジューム)"| Upstream
+Jqb0v7ObjZUQVOg4wiUJfA Wasm -.->|"env.tcp (JSPI サスペンド/レジューム)"| TcpJS
+rpfE0KLNyXrnsBzeGhcCaA end
+m7v3hGNWB3JO7iW1UsDzhg TcpJS -->|"connect() によるアウトバウンド TCP"| TcpSrv["TCP サービス (127.0.0.1:19999 / 公開ネットワーク)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+qGaDpkCSXQESWJER8cCvGw `index.js` はリクエストの受信とルーティングの振り分けを担当し、`wasm.js` は `.wasm` のインスタンス化と JSPI による非同期機能のブリッジを担当します。文字列の処理と結果の組み立ては `_build/mooncf.wasm` 内で実行されます。
+444GUBdwpI1p_tFgApnfCQ # ディレクトリ一覧
+IlhqBDmY6l_pl4v84yXMfA **MoonBit ソースコード（`src/`）**
+WZjAbD6XyZinadJ-G4puqQ `src/moon.pkg`：ルートパッケージの設定。`foreign_library` 型と `wasm-gc` のリンクオプションを宣言
+rk2nJWrAGf0HaovAk2SowQ `src/app.mbt`：`hello` / `analyze` / `fetch_summary` / `tcp_exchange` をエクスポート
+p8FsK_VJ9ifN0oWphE6uUQ `src/text/`：`text.mbt` と `moon.pkg`。文字
+5bL3_G6VYN7Qf2RY12Vtig `src/fetch/`：`fetch.mbt` と `moon.pkg`、`env.fetch` をインポートしてレスポンスの要約を返す
+lh1xsZXvPezdCRT2w4ktrA `src/tcp/`：`tcp.mbt` と `moon.pkg`、`env.tcp` をインポートして TCP 応答サマリーを返す
+xvVujCtCA8b3NtaMrTjNag **Worker ホスト層（`src/worker/`）**
+oFeM6GWOGPSENn4XhQhakQ `src/worker/index.js`：`workerd` エントリポイントと HTTP ルーティング
+77uLNqoFHTQmD4D15ZYUfQ `src/worker/wasm.js`：wasm のインスタンス化、JSPI による `fetch` / `tcp` のラップ
+kDXve7fZi5kC1ayYxbLX_w `src/worker/tcp.js`：`cloudflare:sockets` の `connect()` による読み書き実装
+B8HTzqbKzh3a5oos-tpDcA `src/worker/upstream.js`：`scheduler.wait()` による遅延付き上流 Worker
+GGmQ9TajqR39rngpRREFNQ **設定とスクリプト（ルートディレクトリと `lib/`）**
+MkZCH6US1nO264v5A5OxDQ `workerd.capnp`：ローカル独立 `workerd` 設定
+5ee5y8CHyxt1vhJeFeA-OA `moon.mod`、`package.json`：MoonBit モジュールと Bun の依存関係マニフェスト
+mSm-wf0EVJhGz3QnGLSqTA `build.js` / `lib/build.js`：MoonBit のコンパイル、`moon-wasm-opt` による圧縮と Brotli サイズ統計
+U_AsCHGYXDOFTuhrM5a-WA `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`：静的 import チェックと `workerd` 統合テスト
+WyOs_k1Tws7xEhnLwYy-YQ `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`：ローカル `workerd` と TCP echo サービスの起動
+meZS-hpWIefQbjtPSDxDKw `dist.js` / `lib/cloudflare.js`：Cloudflare API による Worker アップロードと本番環境検証
+vSWbEsx0qiEOqGP86gBy7w # ツールチェーン
+Ym6FO2WiB1ZLCnxw83GtYA | ツール | バージョン |
+7MW-aXiAPjJl3ysqtOfbDw | MoonBit | `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` |
+UgA7SMDXR3MDnoIIImnXGg | workerd | `workerd 2026-12-16` / `V8 16.0.141.12`（`workerd@1.20261216.1`） |
+Cr3QKRsqG_CId1dWypb8YQ | Bun | `1.4.5` |
+4Z7OqSY4DiTDKjgksbsq_w # 四、一歩ずつ実践する
+HZfIXFb4QQ-kC7Sl1I1ktg # ステップ 1：まず動かしてみる
+G5rtY2WCTWYrenmPTxr9Fg 依存関係をインストールした後、`./test.js` を実行し、ローカルの MoonBit、Bun、`workerd` がすべて正常に連携できることを確認します：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+_JF_O1kXREEVHglAkXkaiQ bun install
+2LjD9R37nvd6rwxBYZcuuA ./test.js
+j9puHgaNvpb1sY_XsgqlVw ```
+APNz-kPllhkqVz_FnOMAVw テストがパスすると、以下のような出力が表示されます：
+GnmLvQW5ugSKK6rcLVfdxw ```text
+cInP850b2himClbDMJRjag PASSED moon-build-release-wasm-opt: 6.2 KB -> 4.0 KB (saved 2.2 KB, 35.9%), br=1.8 KB
+trzxptARkijb5k5ERP8Wqg PASSED wasm-js-string-builtins-imports
+d4SlizeIfv-vg2GsTAnKTA PASSED workerd-start
+yIfFXL_j_nj5Cu3z-VpGRw PASSED http-root
+72Q0hid6n4GLCs_lhk8QVA PASSED http-hello-unicode-string
+vdh1fyYv-Pebn7hPWnJgiQ PASSED http-echo-post-body
+-N3KQ3IiQORAXfKzcypZUQ PASSED string-analyze-builtins
+xjmd1NJCw63GxZf7hHaL4A PASSED string-analyze-empty
+o50xxMZWRsJLkyl2HGfOdw PASSED async-fetch-jspi
+i0AtTWTOQ_vsw6WEnL6qXQ PASSED tcp-connect-local
+jWZo28F_Jki86sBfuVttAg PASSED http-not-found
+NL1PezeKDWlKaUD9TvKvNg PASSED http-method-not-allowed
+egfEmif1aKhPIjIWWK3N-g SUMMARY passed=12 failed=0 skipped=0
+j9puHgaNvpb1sY_XsgqlVw ```
+wrelyDSCMy54YghAtqbUXA 各ルートを手動でリクエストする場合は、`./dev.js` を実行してローカルサーバーを起動します。このスクリプトは `127.0.0.1:8787`（HTTP）と `127.0.0.1:19999`（TCP echo）の両方を同時にリッスンします：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+REhIfE_7dLe1vXWFpAOndA ./dev.js
+j9puHgaNvpb1sY_XsgqlVw ```
+rIoKabFR5dTB0O_WuBxdDg 次に `curl` でインターフェースを検証できます：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+WukVFbuBtqVqDTLBlv-V5A # ランタイム、エクスポート関数、JSPI サポート状況
+e8uY9ssPMgJX5-Hx1BZykw curl http://127.0.0.1:8787/
+5UL20KtMkfqRJ7HIfHu7og # 中国語パラメータを渡し、挨拶の文字列を返す
+6TKDEkCc21K3f14su-PUJA curl 'http://127.0.0.1:8787/hello?name=MoonBit%20%E4%BD%A0%E5%A5%BD'
+cYOXT6BLRXasr4bDijmXfg # ASCII・中国語・絵文字が混在した文字列の分析
+l4QeCAqW0Ofxj48DR6o2UQ curl 'http://127.0.0.1:8787/analyze?text=Hello%20%E4%B8%96%E7%95%8C%20%F0%9F%91%8B'
+TEiRpFbHQplOVJ3Q5UYA0w # POST による複数行テキストの往復
+EXXl1JMR8UNGDH8Q_vH7wA curl -X POST --data-binary 'line1
+NEbNgvAd03MYcvEPotGIfg 你好 👋' http://127.0.0.1:8787/echo
+NyT6K0FPlLL5iDmZgASEuw # JSPI を経由してアップストリームの遅延インターフェースに非同期リクエスト
+UpHBfMY2px21jFrpyCBFmg curl 'http://127.0.0.1:8787/fetch'
+zYNClnpPmGsRWAlR9R9jsg # JSPI と connect() を経由してローカル 19999 ポートの TCP echo サービスにリクエスト
+8XMLcbnbj3i9QGmidEMntA curl 'http://127.0.0.1:8787/tcp'
+3vLBovOCAW6-rdDE-H7WgQ # TCP 経由で example.com:80 に生 HTTP/1.0 リクエストを送信
+VkyHowY8TDFZaDt_-s8XjA curl 'http://127.0.0.1:8787/tcp?host=example.com&port=80&message=GET%20%2F%20HTTP%2F1.0%0D%0AHost%3A%20example.com%0D%0A%0D%0A'
+j9puHgaNvpb1sY_XsgqlVw ```
+sZR4pf5Zp_RD3pTju_vINQ リポジトリのコードは <https://mooncf-app.5kk.workers.dev/> にもデプロイ済みです。上記のコマンドの `http://127.0.0.1:8787` を本番アドレスに置き換えるだけで直接アクセスできます（本番の TCP に関する制限はステップ 4 を参照してください）。
+m-PSzoMCJwiddCSWj8t2fQ # ステップ 2：文字列のゼロコピー（JS String Builtins）
+DxJIOch7RZ1ZzRWh7FcTaw JS String Builtins が無い場合、JS と Wasm 間での文字列交換には線形メモリ経由のエンコード変
+Vf6eHjHnOA9b1URBlyntsw ルートパッケージの設定ファイル `src/moon.pkg` は以下のとおりです：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-vbHT3Nl_gq0Rn9wWzNK_Q pkgtype(kind: "foreign_library")
+9Keb930daVZpIVlmF_thzQ import {
+bkZxSenbUKEnQSZlWJaBbA "mooncf/src/text" @text,
+hhoMipU2LHkrjSpWNSygnw "mooncf/src/fetch" @fetch,
+tQThzR6bQzaXbMTlHKyZ-w "mooncf/src/tcp" @tcp,
+Tkvea22DZ9BE2vLTJbjjjg options(
+ecjdxzitBWoLx2a-GNi-0A link: {
+2AkWqsXZMYNV5jsVU76tWQ "wasm-gc": {
+z13QCWPjWgoJkwEvTW0cmA "use-js-builtin-string": true,
+5I_mVyfQucY9OtDZq2bqUg "imported-string-constants": "wasm:js/string-constants",
+j9puHgaNvpb1sY_XsgqlVw ```
+bFcE5W_FZYZvQTH8W0fTeg `foreign_library` は、ルートパッケージがホストから呼び出されるライブラリモジュールとしてコンパイルされることを示します。サブパッケージ `src/text/moon.pkg`、`src/fetch/moon.pkg`、`src/tcp/moon.pkg` は `pkgtype(kind: "library")` として宣言され、同じ `wasm-gc` リンクオプションが設定されています。
+JgWm15PaNtGLLVzXV513hQ `src/app.mbt` は `#export_name(...)` を用いてエントリ関数をエクスポートし、`src/text/text.mbt` は標準の文字列メソッドを直接使用します：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-lgyxvTOfnaX7KbdjEPPyA pub fn hello(name : String) -> String {
+MDzrFgEUgU8bFt9rpWwdEQ "Hello, " + name + "! 👋"
+1KKGCI8PTj5cfKb0ojBUeA pub fn analyze(text : String) -> String {
+He782LAPlpc3esopmbUssw let code_units = text.length()
+kDFZGDTP98HjXpgv1Coolw let code_points = text.char_length()
+eDJUecB90t0SR6O2pare1Q let first = match text.get_char(0) {
+6buW9ivfDp9wtsJcegC31A Some(c) => c.to_string()
+0aKgbxYg-aroVUnPoxWhCg None => "<empty>"
+6eSwJPCqJgpn5jO3TEvKVw let prefix = text.clamped_view(start=0, end=3).to_owned()
+y6w8rdJrgQpIJLAQ3DjcDQ let reversed = text.rev()
+FnAo2U6ZsmfECPzAYQ6xOw "code_units=" +
+DyAGc-BMapB2L6gH2M7Apw code_units.to_string() +
+PsU3VNy2AyMHle23lRbFYA "|code_points=" +
+iMPXu4-BFDJ3bwWNAzUKQQ code_points.to_string() +
+LAWx6_HyEABagOt80Tkx_A "|first=" +
+EcbC90qmRGdXbwgUxRECkw first +
+O555ZiOsV459Mn_j-1IR5g "|prefix=" +
+4YwwKBFTLySZjqMdGxS1nQ prefix +
+ZM6tObBZZWYxTTFdt61KNQ "|reversed=" +
+yEqo0kzJ4Xbp4zDy62x75A reversed
+j9puHgaNvpb1sY_XsgqlVw ```
+StpYFNSng0i0ha_Ulmh4Og `"Hello 世界 👋"` を渡すと、`/analyze` は `code_units=11|code_points=10|first=H|prefix=Hel|reversed=👋 界世 olleH` を返します。絵文字 `👋` は 2 つの UTF-16 コードユニットを占めるため、`length()` は `11`、Unicode コードポイントで数える `char_length()` は `10` となり、`rev()` でもサロゲートペアが壊れることはありません。
+LChkuIfqXBsFjqsTh1HazQ ホスト側では `workerd.capnp` で互換性フラグを有効にする必要があります：
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+NwKNFQvS-2_9w1NyG96P_Q compatibilityDate = "2026-12-01",
+sHJwB_9s2krce_ZnZg4smA compatibilityFlags = ["wasm_esm_integration_builtins"],
+j9puHgaNvpb1sY_XsgqlVw ```
+RExFGDCzQYHxEkCgQwugFw このフラグが欠けている場合、`workerd` は `wasm:js-string` を通常の import として参照しようとし、インスタンス化に失敗します。
+J1BaDlWWDJIfxl7kbzRldw `lib/wasm.js` で `_build/mooncf.wasm` を解析すると、すべての静的 import を確認できます：
+GnmLvQW5ugSKK6rcLVfdxw ```text
+C0Ss7UZmfQzDHTxrjTrwNQ env.fetch
+wB8EQDicHGcffSdD6cIimg env.tcp
+_0LHHqS0iR7-Llx9o5z6Ug wasm:js-string: length, charCodeAt, concat, fromCodePoint, fromCharCodeArray
+7CljL92Kysh7ajxAiFTFTA wasm:js/string-constants: 文字列定数 global が 18 個
+j9puHgaNvpb1sY_XsgqlVw ```
+c2kgAI5aU_v7NEI3BBlOAQ 一方、`workerd` ランタイムで `GET /` にアクセスすると、`WebAssembly.Module.imports()` は `env` のみを返します。これは builtins と文字列定数がすでに embedder によって直接提供されているためです。
+tD0Hg5HOTmoULg5FaxauCg # 第 3 ステップ：非同期 `fetch`（JSPI）
+IF5mM7_3BNAv-TchCsgIcA `moonbitlang/core/async` には現在 `wasm-gc` 用のイベントループ実装がないため、`@async.sleep` を直接呼び出すと `sleep() is unimplemented on WASM backend` が返ります。本プロジェクトでは JSPI により非同期 I/O を実装します。MoonBit 側は同期関数の記述を維持し、待機中は V8 が Wasm の呼び出しスタックをサスペンド・リジュームします。
+doEW__viRbYQpI5_tLmbkw まず `src/fetch/fetch.mbt` 内で、同期シグネチャに従ってホストのインポート関数 `env.fetch` を宣言します：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+yZ4GhfcRJO9Mrc3rVT9P6g fn host_fetch(path : String) -> String = "env" "fetch"
+gS9hf8l2YDw9NtEjZh-ouQ pub fn summarize(path : String) -> String {
+GBX93fLFT6JU0fGgJvnqog let body = host_fetch(path)
+6S7BvPO6UeOoe82UzceB1Q let size = body.length()
+aXQlouLiHDazyoYH71Fe7w let preview = body.clamped_view(start=0, end=32).to_owned()
+okd9nUTOvIMgoJwLNPOftQ "moonbit-fetched(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+n4e4k65Oj5w1cyJWR8H9lg 次に `src/worker/wasm.js` の両側で JSPI ラッパを準備します。非同期インポートは `WebAssembly.Suspending` でラップし、非同期エントリは `WebAssembly.promising` で `Promise` を返す関数としてエクスポートします：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+sPRsNlmhjTbw2LozUu5FOw const imports = {
+jtWfcGkj1FWRqelSn60Rhg env: {
+Ip7-a_swdQc8OqURxZTzXQ fetch: new WebAssembly.Suspending(async (path) => {
+jDzZjhhjl8uGMJYdmfMgyg const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
+GusVr6G_2xnp-IDPxEa73A return await response.text();
+S_tpXwRXqZWQP-1TCbfBDA tcp: new WebAssembly.Suspending(async (host, port, request) => {
+4o0QiHoloUtC_B_SAO0f5g try {
+I9h6CGWv8Pqtq_8PlbjtzQ return await tcpExchange(host, port, request);
+SiQwEVgbF21D0seUInBxwg } catch (error) {
+uyjfqo1XN95cRjCoqAGCUA return "TCP_ERROR: " + String(error?.message ?? error);
+vBztLbIbHYxgM45Ckam4vA const instance = new WebAssembly.Instance(wasmModule, imports);
+RWDU9abFYn0FozzfCquMQw const ex = instance.exports;
+7Ed4YcMW-e1t_nbzZzCN0g return {
+97x2Y6M-YS3cL7-522vkgA hello: ex.hello,
+2R07NULW5uCLtC4sKgy-pQ analyze: ex.analyze,
+_cJBOekEMndzESUxe4z0jA fetchSummary: WebAssembly.promising(ex.fetch_summary),
+WzQ-JQ6ut0fCkboP3Vz_6w tcpExchange: WebAssembly.promising(ex.tcp_exchange),
+j9puHgaNvpb1sY_XsgqlVw ```
+ltS2YPYjVYlujdewDMWvlg サスペンドと再開のプロセスを検証するため、`src/worker/upstream.js` では `await scheduler.wait(ms)` を使用して実際の非同期遅延を生成します：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+mXD3EUb9cJYvKqGhB3Vrww export default {
+6SgTx7AKHZhgtfzJoAN_OA async fetch(request) {
+QnTSiJ-gTLpCGIBvt8f3TA const url = new URL(request.url);
+v0xtGNaUKdhXHnbccsRaUg if (url.pathname !== "/delay") {
+0yh2Oe56oAaraJ0nv5xcng return Response.json({ error: "not_found" }, { status: 404 });
+aJpkWG2oteDktTjuoLHMXA const ms = Number(url.searchParams.get("ms") ?? 200);
+QzKUX6jQAMZ8GqQ2-5wCqw const body = url.searchParams.get("text") ?? "upstream ok";
+7JTrf0CHrpqsKzBZqRMPsw await scheduler.wait(ms);
+ga9dprrDKGltp5I1cATXjg return new Response(body, {
+6-25RmsuwgYX_k3QHDA70g headers: { "content-type": "text/plain; charset=utf-8" },
+j9puHgaNvpb1sY_XsgqlVw ```
+CrzQnhNpArppSFD7ZprTKg `/fetch?path=/delay?ms=300&text=...` にリクエストすると、V8 は `fetchSummary` を介して Wasm に移行し、`host_fetch` を呼び出して `Suspending` インポートにヒットすると現在のスタックフレームをサスペンドします。`upstream.js` が応答を返すと、V8 はスタックフレームを再開して `summarize` の実行を続け、最終的に `Promise` を fulfill します。
+o6VVQDgJ62iplXY69vVgMg # ステップ 4：ネイティブ TCP（`cloudflare:sockets`）
+jqQcPrH-8CdW7RMEie4d-w 外部への TCP 通信も同じ JSPI メカニズムを再利用します。`src/tcp/tcp.mbt` で `host_tcp` インポートを宣言し、先頭 64 文字を切り取って要約を返します：
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+d_0RU8qgmnD7zWbjNsXBTw fn host_tcp(host : String, port : Int32, request : String) -> String = "env" "tcp"
+TUK4Ioh067lk3ktQ_G2MmQ pub fn exchange(host : String, port : Int32, request : String) -> String {
+dGItQAf5pewT4R4IT3VeXg let response = host_tcp(host, port, request)
+UtJWlmOAQha5mmbV_wT_Qg let size = response.length()
+L8w2_JsEHBl6te10QTWrkA let preview = response.clamped_view(start=0, end=64).to_owned()
+4cnwfaCzeBUUr8D_mJgmZg "moonbit-tcp(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+2vKW1atv_ty4X0VkNPPFBA `src/worker/tcp.js` は Cloudflare Workers の `connect()` を呼び出して接続を確立し、ストリームデータの読み書きを行います。1 回の読み取り上限は `MAX_BYTES = 65536` であり、終了時には `finally` でソケットをクローズします：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+9OcZHbxENITehy5bvhRtrQ import { connect } from "cloudflare:sockets";
+YmJnNYXUzw2ytU9Qeb7Gew const socket = connect({ hostname: host, port }, { secureTransport: "off" });
+4o0QiHoloUtC_B_SAO0f5g try {
+wqBEQLymiRqgoCFkJ93pPg await socket.opened;
+uORWT45VHFnUnD_qkt_3eQ const writer = socket.writable.getWriter();
+lRsuGQMuy4CCgyYV1WAo7Q await writer.write(encoder.encode(request));
+8uGz8EJ_NygfHaMbHfOl3Q const reader = socket.readable.getReader();
+1rYuDMxglhLzOH4xpykp1w } finally {
+PbeVf4uQCUKb73T4OczWtg socket.close();
+j9puHgaNvpb1sY_XsgqlVw ```
+_5fDMmxBusrGmKBt5xWOYw `src/worker/wasm.js` は `tcpExchange` に `try/catch` を追加しており、接続エラーが発生した場合は MoonBit に `"TCP_ERROR: <エラーメッセージ>"` を返します。
+np03Q-MGWKSw_Hw9z3Em7Q ローカルで実行するには、`workerd` がローカルループバックとネットワークにアクセスできるようにする必要があります。`workerd.capnp` で `internet` サービスを設定しています：
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+UlN6U0-HApgaFxpHo-f2cg ( name = "internet",
+QwtpopjawQ951I9P2wxK-g network = (
+2CA9dFGxv3MUXaBK4rGA5g allow = ["public", "private", "local"],
+j9puHgaNvpb1sY_XsgqlVw ```
+qV-O-BsTVsyFTIR8RmcXVg 関連する `lib/tcp-server.js` は `127.0.0.1:19999` でリッスンし、データを受信すると `"echo:" + payload` を書き戻して接続をクローズします。ローカル独立の `workerd` では `/tcp` テストがすべてパスしますが、現在のテストアカウントで Cloudflare 本番環境에서 `connect()` を実行すると `TCP_ERROR: proxy request failed` が返されるため、`./dist.js` はデフォルトで本番環境の TCP 検証をスキップします。`CF_TEST_TCP=1 ./dist.js` で強制的に実行できます。
+531mxmFIoCZcLErFKjJKgA # ステップ 5：サイズ最適化（`moon-wasm-opt`）
+YtXEdjbWMYa7A79Sz36UNw `lib/build.js` は `release` コンパイル後、MoonBit ツールチェーンに付属する `moon-wasm-opt`（Binaryen 125）を呼び出して二次最適化を行います：
+NYyrP3lZVUwWjL-QEKlAmQ | ステージ | サイズ |
+uZ967RSJjCE0PhQqdkFlZg | debug | `14.9 KB` |
+Y5VhSxJCnp9g13yhZ4ILIQ | release | `6.2 KB` |
+-uhifyu5cyzzjZQJloAieA | release + `moon-wasm-opt` | `4.0 KB`（2.2 KB 削減、35.9% 減少） |
+FAIAlgk0S5hz9f8FlomRKA | Brotli 圧縮後 | `1.8 KB` |
+rqpJW7tkEy8glWjjpLGweA 使用したコマンドは以下の通りです：
+IvYB-8GN3Em4pXgppeN0-w ```sh
+APUoAQqjdjpJ-cGJh6JEXQ moon build --target wasm-gc --release
+kCfLQjukc6gUQMG6FYE5yw moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
+Zq5HO8ATEbGRug3oQlEioA --enable-gc --enable-reference-types --enable-multivalue \
+f9RIkhGB_rtYXXqXch0WXg -O4 --converge --strip-debug --strip-producers --strip-target-features \
+sLEfC8IdXKiQX17TUh8pzw -o _build/mooncf.wasm
+j9puHgaNvpb1sY_XsgqlVw ```
+fzXUmoMCqde8YIFL3mYI-g パラメータの役割は 3 つのグループに分けられます：
+buH2sWWjk-KeWsryJeY7Ew `--enable-gc --enable-reference-types --enable-multivalue`：WasmGC、参照型、複数値返しのサポートを有効にします。
+gSF2fD0KNeW6JkfSjjtLig `-O4 --converge`：最高レベルの最適化を行い、サイズが変化しなくなるまで反復します。
+b8v7k4vD_cbboGYxuEQv5A `--strip-debug --strip-producers --strip-target-features`：デバッグ情報と実行時以外のメタデータセクションを削除します。
+x1mEtFJeBKdztFGpNpvapQ 有効にできないパスが 2 種類あります。`--gto` / `--remove-unused-types` / `--type-merging` は `--closed-world` 仮定を必要とし、ホストの `imports` を持つライブラリモジュールを壊します。`--minify-imports` はインポート名を書き換えるため、`workerd` のモジュールと組み込みバインディングの規約を壊します。
+0z3kh6O4nLH3y_cwOkfdNw # ステップ 6：ルーティング、テスト、リリース
+I3MENHxRTdUZBqIEV8EO6A # HTTP ルーティング
+GkjCIcb-TvO2outtfkXGPQ | メソッド | パス | 説明 |
+aO5HD65P_QM3wYMTCyD5jA | `GET` | `/` | 実行時、Wasm exports、JSPI サポート情報 |
+sQEtIyv70CE1S-pegByung | `GET` | `/hello?name=World` | 文字列を MoonBit に渡して挨拶を結合し、返します |
+ueG6fw9flatPxrOdxK_t0w | `GET` | `/analyze?text=Hello%20世界%20👋` | UTF-16 長、コードポイント数、先頭文字、先頭 3 文字、反転結果 |
+9dGOJFFIXGAqWOnwiakxow | `POST` | `/echo` | リクエストボディの文字列をそのまま返します（POST 以外の場合は `405` を返す） |
+y55VUxikyDdA5QwFkxECcw | `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit が JSPI を介してアップストリームの `UPSTREAM.fetch` を呼び出します |
+tW9taSLwhKM2xMsDwyhYJA | `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit が JSPI を介して `cloudflare:sockets` を呼び出します |
+sEsj9vuRJhlAzbIsJyvECQ | その他 | その他のパス | `404` `{ error: "not_found" }` を返します |
+m_MrGuTpAJpyzs5l43xwxQ # 自動テストとリリース
+-e3AB2P9hCbGLlWs_eDMzQ `./test.js` は 3 つの検証ステップを順に実行します。ビルドしてサイズ削減を検証し、`wasm:js-string` の 5 項目のエクスポートと `wasm:js/string-constants` の定数を静的チェックし、`workerd` とローカル TCP echo サービスを起動して `lib/cases.js` 内のすべての HTTP/JSPI/TCP ユースケースを実行します。
+a6jRZsTt4qAlzORv1jayxQ 本番環境へのデプロイは `./dist.js` と `lib/cloudflare.js` が Cloudflare Workers REST API v4 を直接呼び出して行い、`wrangler` のインストールは不要です。デプロイ前に `~/.config/token/cf.js`（または `CF_CONFIG` で指定したパス）で `CF_ID` と `CF_TOKEN` をエクスポートしてください：
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+2FHQ4xQLtWXqfXa1ePRONg export const CF_ID = "Cloudflare Account ID";
+KjxhZ0R35RnNgXLLwnNwPA export const CF_TOKEN = "Workers 編集権限を有する API Token";
+j9puHgaNvpb1sY_XsgqlVw ```
+9eNCLV3QLJ0snzqMIfpBTw `./dist.js` を実行すると、スクリプトは `.wasm` を再コンパイル・最適化し、`mooncf-upstream` と `mooncf-app` をアップロードして `UPSTREAM` をバインドし、両方の `workers.dev` サブドメインを有効化します。その後、オンラインアドレスに対して `onlineCases` の検証を実行します。
+weVLK3yrnaWgilJvwlM0wg # よく使うコマンド
+VadaRs-VdzC3ZPPyiRn7Fg | コマンド | 説明 |
+asL91_fXIdWPokjTgoKFRQ | `bun install` | 依存関係のインストール（`workerd` を含む） |
+mjV0FasCrfnH3OIvuvkWZg | `./build.js` | ビルド・最適化し、`.wasm` と Brotli 圧縮サイズを出力 |
+Iz1_ELuyTc73_rDaHU_Acw | `./test.js` | ビルド、静的 imports、ローカル統合テストを実行 |
+r-uj2K9u8OMU-glL0tEx8Q | `./dev.js` | ローカル `workerd`（`127.0.0.1:8787`）と TCP echo サービス（`127.0.0.1:19999`）を起動 |
+FEvfV4Uxc1A8mZ4RNxTNNQ | `./dist.js` | Cloudflare にデプロイしオンライン検証を実行 |
+JxMiRnl3C_jcYaWk5lQ5Hg | `CF_TEST_TCP=1 ./dist.js` | デプロイしオンライン TCP 検証を強制実行 |
+cnHKOlDaQ8nhRecEJTQqJg # 5. 今後の計画
+Fxe8W59L5o75wFUTA0eYNQ 現在のプロジェクトでは `wasm-gc`、JS String Builtins、JSPI、`cloudflare:sockets` の連携方法を検証済みであり、今後これを基盤として独立した PostgreSQL および Redis クライアントライブラリへ機能を拡張する計画である：
+jfeXH_FHO6dToKz4C_QCzQ **バイトストリーム転送層（`mooncf/socket`）**：現在の単発テキストリクエストを長接続バイナリバイトストリーム（`Bytes` / `Uint8Array`）の読み書きブリッジへ改造し、`secureTransport: "off" | "on" | "starttls"`、`socket.startTls()` による TLS 昇格、およびタイムアウト処理をサポートする。
+e7W626B4Cy6alAB66mniHQ **Redis クライアント（`mooncf/redis`）**：純 MoonBit で RESP2 / RESP3 のストリーミング解析・エンコーディングを実装し、`AUTH` / `HELLO`、一般的な KV/Hash/List/ZSet コマンド、Pipeline、`MULTI` / `EXEC` をサポートする。
+sHQUKhdtDeHeg1Ah8oTxtw **PostgreSQL クライアント（`mooncf/pg`）**：純 MoonBit で Wire Protocol v3 を実装し、`SSLRequest`、`StartupMessage`、Cleartext / MD5 / SCRAM-SHA-256 認証、Simple/Extended Query パラメータ化クエリ、トランザクション、および一般的な型のデコードを含む。
+ykLYTspy865uYdn6tHVV0Q # 6. 参考文献
+SXkRG4Lkk-j-i_5-TFCuMw [MoonBit 公式ブログ：JS String Builtins サポートについて](https://www.moonbitlang.com/blog/js-string-builtins)
+HTr4-DattJt1KWPlHtkemQ [MoonBit 公式ドキュメント](https://docs.moonbitlang.com/en/latest/index.html)
+rdn7zlVSTCpFPcRvjguQYA [WebAssembly GC プロポーザルリポジトリ](https://github.com/WebAssembly/gc)
+9XBZvgGlvIyqKEqh2bHysA [WebAssembly JS String Builtins プロポーザル](https://github.com/WebAssembly/js-string-builtins)
+I7niAmxzmgq-atm_aZXFYQ [WebAssembly JavaScript Promise Integration (JSPI) プロポーザル](https://github.com/WebAssembly/js-promise-integration)
+DcHP3UwJl-4Ns-CREL5PJg [V8 公式ブログ：Introducing the WebAssembly JSPI API](https://v8.dev/blog/jspi)
+_wbjqLS4omX8gkOYXfOYLA [Cloudflare workerd オープンソースリポジトリ](https://github.com/cloudflare/workerd)
+vhl05MzZPZOuoo76j6LROg [Cloudflare Workers ドキュメント：TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
+jjwv0IG3jgLHHuNY3VhM6w [Cloudflare Workers ドキュメント：Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
+3in7goloSO7soSPgEbaZDg [mooncf オンラインデモ](https://mooncf-app.5kk.workers.dev/)
+@README.md/es/J1w7GLtdnqCsoNjA6FQwEA
+3YyOtSM_c7kzx48L9kxvug # mooncf
+eS4Vpk3hhWgbGfkBKV8XZg Proyecto mínimo de práctica de MoonBit `wasm-gc` con `workerd` independiente. Actualmente ya se han validado las rutas HTTP, las cadenas de caracteres sin copia mediante JS String Builtins, el `fetch` asíncrono con JSPI y las conexiones TCP de `cloudflare:sockets`; el tamaño del `.wasm` optimizado es de 4.0 KB (1.8 KB con compresión Brotli).
+8-8HMCn0YPDHLUJ6wBF-1w Sobre esta base, el siguiente paso del proyecto será encapsular, sobre Cloudflare `connect()`, bibliotecas de conexión nativas de PostgreSQL (Wire Protocol v3) y Redis (RESP2 / RESP3) para su uso con MoonBit `wasm-gc`.
+vB6BP5aWUkj15hnjk6sb2w # I. Antecedentes
+mJ0ieOC7v-m1FtllEK-j9A Cloudflare Workers y su runtime de código abierto `workerd` se ejecutan sobre V8 Isolates, con restricciones estrictas en el tamaño del paquete de scripts y el tiempo de arranque en frío. En este entorno, introducir un lenguaje distinto de JavaScript solía estrellarse principalmente en tres puntos:
+VTW37v16g0PVjKv0kd-KoQ **Tamaño del runtime**: los lenguajes con recolección de basura (por ejemplo, Go) normalmente deben incluir el runtime y el GC en el `.wasm`, lo que suele suponer varios MB; Rust, aunque más ligero, exige gestionar la propiedad y el código pegamento de `wasm-bindgen` en la lógica de negocio.
+Mpbv-S1fR-iMnSDQ0OzeXw **Coste de codificación/decodificación de cadenas**: el Wasm tradicional no tiene un tipo de cadena nativo, por lo que cada vez que JS y Wasm intercambian cadenas hay que realizar la conversión UTF-8 / UTF-16 y la copia de memoria en la memoria lineal.
+CK_LtRM_Yf0z5LRb1oURsg **Adaptación de E/S asíncrona**: la lógica de borde depende en gran medida de `fetch` y de la red; el Wasm síncrono clásico no puede esperar directamente a una `Promise` de JS, e instar con Asyncify volvería a inflar el tamaño del artefacto.
+OUM4aJXT7Pk2iBBn0wKOjQ MoonBit y tres características de WebAssembly resuelven simultáneamente estos tres tipos de problemas:
+AEmDj7eNSQHbpWXrtxn2mA **WasmGC**: el diseño de objetos y la recolección de basura los asume directamente el motor V8 del host, sin necesidad de empacar un runtime en el `.wasm`.
+Qlt8sJRsCINYGIgxqHD3tg **JS String Builtins**: mediante `wasm:js-string` y `wasm:js/string-constants`, la `String` de MoonBit se corresponde directamente con el objeto de cadena JS en V8, permitiendo pasar y devolver valores sin copia.
+dUpfBZv96EhqB4r6-2JfuA **JSPI (JavaScript Promise Integration)**: mediante `WebAssembly.Suspending` y `WebAssembly.promising`, V8 suspende y reanuda la pila de llamadas Wasm, lo que permite a MoonBit invocar las API asíncronas del host con una sintaxis síncrona habitual.
+T-XRNFXfZVnuKaIRmSKVAQ En versiones anteriores, `workerd` no pasaba las opciones de compilación requeridas por JS String Builtins al cargar módulos `.wasm` estáticos, lo que provocaba que la instancia de módulos con `wasm:js-string` fallara. La nueva versión de `workerd` (versión verificada en este artículo: `workerd@1.20261216.1` / V8 `16.0.141.12`) introduce la bandera de compatibilidad `wasm_esm_integration_builtins` y ofrece JSPI de forma nativa, de modo que esta combinación puede funcionar por completo en local y en producción.
+cNK8145dKd_KQ_ICoOlXLA # II. Objetivo
+KchkO6xcMu5v0P8hAQ-RZQ Proporcionar una plantilla mínima de proyecto MoonBit `wasm-gc` + `workerd` que pueda desmontarse y reutilizar directamente.
+RNjA9Gfhg8W2cqnh41Hc-A Verificar la interoperabilidad sin copia de `JS String Builtins` con ASCII, chino y pares de surrogates de Emoji.
+LBA2Qh-wkCXWohAMcznnHA Verificar el puenteado de `fetch` asíncrona y conexiones TCP salientes de `cloudflare:sockets` mediante JSPI.
+FpLI6oJygC_825aWqcDqFw Indicar los parámetros de recorte de tamaño de `moon-wasm-opt`, pruebas automatizadas en local y scripts de publicación vía API de Cloudflare, sentando las bases para futuros wrappers de bibliotecas de conexión PostgreSQL / Redis.
+iMk1z6Xvmnn70Qu6co3BMA # III. Estructura y cadena de herramientas
+8PPqd276qIYEoRJu2qdOoA # Relaciones de llamadas
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+FlqRpwfRWgmh_PVVSkOIhQ Client["HTTP Client (curl / navegador)"] --> Index
+lGkMu5bYkhtv6wpSH2UldQ subgraph Workerd["workerd (127.0.0.1:8787 / Cloudflare Workers)"]
+4Sqht0LMydJa7Ssqyks8Fg Index["src/worker/index.js — Rutas HTTP"]
+k8VL0pgyw153Zpl6A2EShA WasmJS["src/worker/wasm.js — Envoltorio JSPI (promising / Suspending)"]
+1lJ8zstGDaDYV1Wdj9hLXw Wasm["mooncf.wasm — MoonBit wasm-gc (4.0 KB)"]
+TANJBRpwvnKXPtQQdHUYyQ Upstream["src/worker/upstream.js — Binding de servicio UPSTREAM"]
+alFQSy-TzuWb2yvmhTM85w TcpJS["src/worker/tcp.js — cloudflare:sockets"]
+RqbtJ32ttHHveBThUJiJHQ Index -->|"Llamar funciones exportadas"| WasmJS
+FHvN8sRYYGevW-QXVuOOTQ WasmJS <-->|"String sin copia (JS String Builtins)"| Wasm
+cHiwgXrshFChHai1917BuA Wasm -.->|"env.fetch (JSPI suspensión/reanudación)"| Upstream
+Jqb0v7ObjZUQVOg4wiUJfA Wasm -.->|"env.tcp (JSPI suspensión/reanudación)"| TcpJS
+rpfE0KLNyXrnsBzeGhcCaA end
+m7v3hGNWB3JO7iW1UsDzhg TcpJS -->|"connect() TCP saliente"| TcpSrv["Servicio TCP (127.0.0.1:19999 / Internet)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+qGaDpkCSXQESWJER8cCvGw `index.js` se encarga de recibir peticiones y dispatchear rutas; `wasm.js` instancia el `.wasm` y puentea las capacidades asíncronas mediante JSPI; el procesamiento de cadenas y el ensamblaje de resultados se ejecutan en `_build/mooncf.wasm`.
+444GUBdwpI1p_tFgApnfCQ # Inventario de directorios
+IlhqBDmY6l_pl4v84yXMfA **Código fuente de MoonBit (`src/`)**
+WZjAbD6XyZinadJ-G4puqQ `src/moon.pkg`: configuración del paquete raíz, declara el tipo `foreign_library` y las opciones de enlace `wasm-gc`
+rk2nJWrAGf0HaovAk2SowQ `src/app.mbt`: exporta `hello` / `analyze` / `fetch_summary` / `tcp_exchange`
+p8FsK_VJ9ifN0oWphE6uUQ `src/text/`: `text.mbt` y `moon.pkg`, concatenación de cadenas y análisis Unicode
+5bL3_G6VYN7Qf2RY12Vtig `src/fetch/`: `fetch.mbt` y `moon.pkg`, importa `env.fetch` y devuelve un resumen de la respuesta
+lh1xsZXvPezdCRT2w4ktrA `src/tcp/`: `tcp.mbt` y `moon.pkg`, importan `env.tcp` y devuelven un resumen de la respuesta TCP
+xvVujCtCA8b3NtaMrTjNag **Capa de host del Worker (`src/worker/`)**
+oFeM6GWOGPSENn4XhQhakQ `src/worker/index.js`: punto de entrada de `workerd` y enrutamiento HTTP
+77uLNqoFHTQmD4D15ZYUfQ `src/worker/wasm.js`: instancia el WASM y envuelve `fetch` / `tcp` con JSPI
+kDXve7fZi5kC1ayYxbLX_w `src/worker/tcp.js`: implementación de lectura y escritura de `connect()` de `cloudflare:sockets`
+B8HTzqbKzh3a5oos-tpDcA `src/worker/upstream.js`: Worker de nivel superior con retardo mediante `scheduler.wait()`
+GGmQ9TajqR39rngpRREFNQ **Configuración y scripts (directorio raíz y `lib/`)**
+MkZCH6US1nO264v5A5OxDQ `workerd.capnp`: configuración local independiente de `workerd`
+5ee5y8CHyxt1vhJeFeA-OA `moon.mod` y `package.json`: lista de módulos de MoonBit y dependencias de Bun
+mSm-wf0EVJhGz3QnGLSqTA `build.js` / `lib/build.js`: compila MoonBit, comprime con `moon-wasm-opt` y calcula el tamaño con Brotli
+U_AsCHGYXDOFTuhrM5a-WA `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`: comprueba las importaciones estáticas y realiza pruebas de integración con `workerd`
+WyOs_k1Tws7xEhnLwYy-YQ `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`: inicia un `workerd` local y un servicio TCP echo
+meZS-hpWIefQbjtPSDxDKw `dist.js` / `lib/cloudflare.js`: sube el Worker mediante la API de Cloudflare y realiza una verificación en línea
+vSWbEsx0qiEOqGP86gBy7w # Versiones de la cadena de herramientas
+Ym6FO2WiB1ZLCnxw83GtYA | Herramienta | Versión |
+7MW-aXiAPjJl3ysqtOfbDw | MoonBit | `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` |
+UgA7SMDXR3MDnoIIImnXGg | workerd | `workerd 2026-12-16` / `V8 16.0.141.12` (`workerd@1.20261216.1`) |
+Cr3QKRsqG_CId1dWypb8YQ | Bun | `1.4.5` |
+4Z7OqSY4DiTDKjgksbsq_w # IV. Poniéndose manos a la obra paso a paso
+HZfIXFb4QQ-kC7Sl1I1ktg # Paso 1: Ponerlo en marcha
+G5rtY2WCTWYrenmPTxr9Fg Tras instalar las dependencias, ejecuta `./test.js` y verifica que MoonBit, Bun y `workerd` en tu máquina funcionan correctamente entre sí:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+_JF_O1kXREEVHglAkXkaiQ bun install
+2LjD9R37nvd6rwxBYZcuuA ./test.js
+j9puHgaNvpb1sY_XsgqlVw ```
+APNz-kPllhkqVz_FnOMAVw Una vez superadas las pruebas, la salida es la siguiente:
+GnmLvQW5ugSKK6rcLVfdxw ```text
+cInP850b2himClbDMJRjag PASSED moon-build-release-wasm-opt: 6.2 KB -> 4.0 KB (saved 2.2 KB, 35.9%), br=1.8 KB
+trzxptARkijb5k5ERP8Wqg PASSED wasm-js-string-builtins-imports
+d4SlizeIfv-vg2GsTAnKTA PASSED workerd-start
+yIfFXL_j_nj5Cu3z-VpGRw PASSED http-root
+72Q0hid6n4GLCs_lhk8QVA PASSED http-hello-unicode-string
+vdh1fyYv-Pebn7hPWnJgiQ PASSED http-echo-post-body
+-N3KQ3IiQORAXfKzcypZUQ PASSED string-analyze-builtins
+xjmd1NJCw63GxZf7hHaL4A PASSED string-analyze-empty
+o50xxMZWRsJLkyl2HGfOdw PASSED async-fetch-jspi
+i0AtTWTOQ_vsw6WEnL6qXQ PASSED tcp-connect-local
+jWZo28F_Jki86sBfuVttAg PASSED http-not-found
+NL1PezeKDWlKaUD9TvKvNg PASSED http-method-not-allowed
+egfEmif1aKhPIjIWWK3N-g SUMMARY passed=12 failed=0 skipped=0
+j9puHgaNvpb1sY_XsgqlVw ```
+wrelyDSCMy54YghAtqbUXA Si necesitas solicitar manualmente cada ruta, ejecuta `./dev.js` para iniciar el servicio local. El script escuchará simultáneamente en `127.0.0.1:8787` (HTTP) y `127.0.0.1:19999` (TCP echo):
+IvYB-8GN3Em4pXgppeN0-w ```sh
+REhIfE_7dLe1vXWFpAOndA ./dev.js
+j9puHgaNvpb1sY_XsgqlVw ```
+rIoKabFR5dTB0O_WuBxdDg A continuación puedes usar `curl` para verificar la API:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+WukVFbuBtqVqDTLBlv-V5A # Estado del runtime, funciones exportadas y compatibilidad con JSPI
+e8uY9ssPMgJX5-Hx1BZykw curl http://127.0.0.1:8787/
+5UL20KtMkfqRJ7HIfHu7og # Pasar un parámetro en chino y devolver una cadena de saludo
+6TKDEkCc21K3f14su-PUJA curl 'http://127.0.0.1:8787/hello?name=MoonBit%20%E4%BD%A0%E5%A5%BD'
+cYOXT6BLRXasr4bDijmXfg # Análisis de cadenas que mezclan ASCII, chino y emojis
+l4QeCAqW0Ofxj48DR6o2UQ curl 'http://127.0.0.1:8787/analyze?text=Hello%20%E4%B8%96%E7%95%8C%20%F0%9F%91%8B'
+TEiRpFbHQplOVJ3Q5UYA0w # Ida y vuelta de texto multilínea por POST
+EXXl1JMR8UNGDH8Q_vH7wA curl -X POST --data-binary 'line1
+NEbNgvAd03MYcvEPotGIfg Hola 👋' http://127.0.0.1:8787/echo
+NyT6K0FPlLL5iDmZgASEuw # Solicitar de forma asíncrona la interfaz upstream con retardo a través de JSPI
+UpHBfMY2px21jFrpyCBFmg curl 'http://127.0.0.1:8787/fetch'
+zYNClnpPmGsRWAlR9R9jsg # Solicitar el servicio TCP echo del puerto 19999 local a través de JSPI y connect()
+8XMLcbnbj3i9QGmidEMntA curl 'http://127.0.0.1:8787/tcp'
+3vLBovOCAW6-rdDE-H7WgQ # Enviar una solicitud HTTP/1.0 en bruto a example.com:80 por TCP
+VkyHowY8TDFZaDt_-s8XjA curl 'http://127.0.0.1:8787/tcp?host=example.com&port=80&message=GET%20%2F%20HTTP%2F1.0%0D%0AHost%3A%20example.com%0D%0A%0D%0A'
+j9puHgaNvpb1sY_XsgqlVw ```
+sZR4pf5Zp_RD3pTju_vINQ El código del repositorio también se ha desplegado en <https://mooncf-app.5kk.workers.dev/>. Sustituye `http://127.0.0.1:8787` en los comandos anteriores por la dirección en producción para acceder directamente (las limitaciones del TCP en producción se detallan en el paso 4).
+m-PSzoMCJwiddCSWj8t2fQ # Paso 2: Cero copias de cadenas (JS String Builtins)
+DxJIOch7RZ1ZzRWh7FcTaw Sin JS String Builtins, el intercambio de cadenas entre JS y Wasm requiere conversiones de codificación y copias a través de la memoria lineal. Al activar esta característica, el `String` de MoonBit corresponde directamente a la referencia de cadena JS nativa de V8; los parámetros de función, los valores de retorno y la concatenación de cadenas ya no copian la memoria lineal.
+Vf6eHjHnOA9b1URBlyntsw El archivo de configuración del paquete raíz, `src/moon.pkg`, es el siguiente:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-vbHT3Nl_gq0Rn9wWzNK_Q pkgtype(kind: "foreign_library")
+9Keb930daVZpIVlmF_thzQ import {
+bkZxSenbUKEnQSZlWJaBbA "mooncf/src/text" @text,
+hhoMipU2LHkrjSpWNSygnw "mooncf/src/fetch" @fetch,
+tQThzR6bQzaXbMTlHKyZ-w "mooncf/src/tcp" @tcp,
+Tkvea22DZ9BE2vLTJbjjjg options(
+ecjdxzitBWoLx2a-GNi-0A link: {
+2AkWqsXZMYNV5jsVU76tWQ "wasm-gc": {
+z13QCWPjWgoJkwEvTW0cmA "use-js-builtin-string": true,
+5I_mVyfQucY9OtDZq2bqUg "imported-string-constants": "wasm:js/string-constants",
+j9puHgaNvpb1sY_XsgqlVw ```
+bFcE5W_FZYZvQTH8W0fTeg `foreign_library` indica que el paquete raíz se compila como módulo de biblioteca para que el host lo invoque. Los subpaquetes `src/text/moon.pkg`, `src/fetch/moon.pkg` y `src/tcp/moon.pkg` se declaran con `pkgtype(kind: "library")` y configuran las mismas opciones de enlace `wasm-gc`.
+JgWm15PaNtGLLVzXV513hQ `src/app.mbt` usa `#export_name(...)` para exportar la función de entrada, y `src/text/text.mbt` emplea directamente los métodos estándar de cadenas:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-lgyxvTOfnaX7KbdjEPPyA pub fn hello(name : String) -> String {
+MDzrFgEUgU8bFt9rpWwdEQ "Hello, " + name + "! 👋"
+1KKGCI8PTj5cfKb0ojBUeA pub fn analyze(text : String) -> String {
+He782LAPlpc3esopmbUssw let code_units = text.length()
+kDFZGDTP98HjXpgv1Coolw let code_points = text.char_length()
+eDJUecB90t0SR6O2pare1Q let first = match text.get_char(0) {
+6buW9ivfDp9wtsJcegC31A Some(c) => c.to_string()
+0aKgbxYg-aroVUnPoxWhCg None => "<empty>"
+6eSwJPCqJgpn5jO3TEvKVw let prefix = text.clamped_view(start=0, end=3).to_owned()
+y6w8rdJrgQpIJLAQ3DjcDQ let reversed = text.rev()
+FnAo2U6ZsmfECPzAYQ6xOw "code_units=" +
+DyAGc-BMapB2L6gH2M7Apw code_units.to_string() +
+PsU3VNy2AyMHle23lRbFYA "|code_points=" +
+iMPXu4-BFDJ3bwWNAzUKQQ code_points.to_string() +
+LAWx6_HyEABagOt80Tkx_A "|first=" +
+EcbC90qmRGdXbwgUxRECkw first +
+O555ZiOsV459Mn_j-1IR5g "|prefix=" +
+4YwwKBFTLySZjqMdGxS1nQ prefix +
+ZM6tObBZZWYxTTFdt61KNQ "|reversed=" +
+yEqo0kzJ4Xbp4zDy62x75A reversed
+j9puHgaNvpb1sY_XsgqlVw ```
+StpYFNSng0i0ha_Ulmh4Og Al pasar `"Hello 世界 👋"`, `/analyze` devuelve `code_units=11|code_points=10|first=H|prefix=Hel|reversed=👋 界世 olleH`. El emoji `👋` ocupa 2 unidades de código UTF-16, por lo que `length()` es `11`, `char_length()` que cuenta por puntos de código Unicode es `10`, y `rev()` no rompe los pares de sustitución.
+LChkuIfqXBsFjqsTh1HazQ El lado host debe activar el indicador de compatibilidad en `workerd.capnp`:
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+NwKNFQvS-2_9w1NyG96P_Q compatibilityDate = "2026-12-01",
+sHJwB_9s2krce_ZnZg4smA compatibilityFlags = ["wasm_esm_integration_builtins"],
+j9puHgaNvpb1sY_XsgqlVw ```
+RExFGDCzQYHxEkCgQwugFw Si falta este indicador, `workerd` tratará `wasm:js-string` como una importación común, lo que causará un fallo de instanciación.
+J1BaDlWWDJIfxl7kbzRldw Analizando `_build/mooncf.wasm` con `lib/wasm.js`, se pueden ver todas las importaciones estáticas:
+GnmLvQW5ugSKK6rcLVfdxw ```text
+C0Ss7UZmfQzDHTxrjTrwNQ env.fetch
+wB8EQDicHGcffSdD6cIimg env.tcp
+_0LHHqS0iR7-Llx9o5z6Ug wasm:js-string: length, charCodeAt, concat, fromCodePoint, fromCharCodeArray
+7CljL92Kysh7ajxAiFTFTA wasm:js/string-constants: 18 constantes globales de cadena
+j9puHgaNvpb1sY_XsgqlVw ```
+c2kgAI5aU_v7NEI3BBlOAQ En cambio, al acceder a `GET /` en el runtime de `workerd`, `WebAssembly.Module.imports()` solo devuelve `env`, ya que los builtins y las constantes de cadena ya los proporciona directamente el incorporador.
+tD0Hg5HOTmoULg5FaxauCg # Paso 3: `fetch` asíncrono (JSPI)
+IF5mM7_3BNAv-TchCsgIcA `moonbitlang/core/async` aún no tiene una implementación del bucle de eventos con `wasm-gc`; llamar directamente a `@async.sleep` produce el error `sleep() is unimplemented on WASM backend`. Este proyecto usa JSPI para acceder a la E/S asíncrona: el lado de MoonBit mantiene la escritura de funciones síncronas y, durante la espera, V8 suspende y retoma la pila de llamadas de Wasm.
+doEW__viRbYQpI5_tLmbkw Primero, en `src/fetch/fetch.mbt`, declara la función de importación del host `env.fetch` con una firma síncrona:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+yZ4GhfcRJO9Mrc3rVT9P6g fn host_fetch(path : String) -> String = "env" "fetch"
+gS9hf8l2YDw9NtEjZh-ouQ pub fn summarize(path : String) -> String {
+GBX93fLFT6JU0fGgJvnqog let body = host_fetch(path)
+6S7BvPO6UeOoe82UzceB1Q let size = body.length()
+aXQlouLiHDazyoYH71Fe7w let preview = body.clamped_view(start=0, end=32).to_owned()
+okd9nUTOvIMgoJwLNPOftQ "moonbit-fetched(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+n4e4k65Oj5w1cyJWR8H9lg A continuación, envuelve ambos lados en `src/worker/wasm.js` con JSPI: las importaciones asíncronas se envuelven con `WebAssembly.Suspending`, y los puntos de entrada asíncronos se exportan con `WebAssembly.promising` como funciones que devuelven un `Promise`:
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+sPRsNlmhjTbw2LozUu5FOw const imports = {
+jtWfcGkj1FWRqelSn60Rhg env: {
+Ip7-a_swdQc8OqURxZTzXQ fetch: new WebAssembly.Suspending(async (path) => {
+jDzZjhhjl8uGMJYdmfMgyg const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
+GusVr6G_2xnp-IDPxEa73A return await response.text();
+S_tpXwRXqZWQP-1TCbfBDA tcp: new WebAssembly.Suspending(async (host, port, request) => {
+4o0QiHoloUtC_B_SAO0f5g try {
+I9h6CGWv8Pqtq_8PlbjtzQ return await tcpExchange(host, port, request);
+SiQwEVgbF21D0seUInBxwg } catch (error) {
+uyjfqo1XN95cRjCoqAGCUA return "TCP_ERROR: " + String(error?.message ?? error);
+vBztLbIbHYxgM45Ckam4vA const instance = new WebAssembly.Instance(wasmModule, imports);
+RWDU9abFYn0FozzfCquMQw const ex = instance.exports;
+7Ed4YcMW-e1t_nbzZzCN0g return {
+97x2Y6M-YS3cL7-522vkgA hello: ex.hello,
+2R07NULW5uCLtC4sKgy-pQ analyze: ex.analyze,
+_cJBOekEMndzESUxe4z0jA fetchSummary: WebAssembly.promising(ex.fetch_summary),
+WzQ-JQ6ut0fCkboP3Vz_6w tcpExchange: WebAssembly.promising(ex.tcp_exchange),
+j9puHgaNvpb1sY_XsgqlVw ```
+ltS2YPYjVYlujdewDMWvlg Para verificar el proceso de suspensión y reanudación, `src/worker/upstream.js` utiliza `await scheduler.wait(ms)` para generar un retardo asíncrono real:
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+mXD3EUb9cJYvKqGhB3Vrww export default {
+6SgTx7AKHZhgtfzJoAN_OA async fetch(request) {
+QnTSiJ-gTLpCGIBvt8f3TA const url = new URL(request.url);
+v0xtGNaUKdhXHnbccsRaUg if (url.pathname !== "/delay") {
+0yh2Oe56oAaraJ0nv5xcng return Response.json({ error: "not_found" }, { status: 404 });
+aJpkWG2oteDktTjuoLHMXA const ms = Number(url.searchParams.get("ms") ?? 200);
+QzKUX6jQAMZ8GqQ2-5wCqw const body = url.searchParams.get("text") ?? "upstream ok";
+7JTrf0CHrpqsKzBZqRMPsw await scheduler.wait(ms);
+ga9dprrDKGltp5I1cATXjg return new Response(body, {
+6-25RmsuwgYX_k3QHDA70g headers: { "content-type": "text/plain; charset=utf-8" },
+j9puHgaNvpb1sY_XsgqlVw ```
+CrzQnhNpArppSFD7ZprTKg Al solicitar `/fetch?path=/delay?ms=300&text=...`, V8 entra en Wasm a través de `fetchSummary` y, al llamar a `host_fetch` y coincidir con la importación `Suspending`, suspende el marco de pila actual; cuando `upstream.js` responde y devuelve el resultado, V8 reanuda el marco de pila, continúa ejecutando `summarize` y finalmente resuelve el `Promise`:
+o6VVQDgJ62iplXY69vVgMg # Paso 4: TCP nativo (`cloudflare:sockets`)
+jqQcPrH-8CdW7RMEie4d-w El TCP saliente reutiliza el mismo mecanismo JSPI. `src/tcp/tcp.mbt` declara la importación `host_tcp` y devuelve un resumen recortando los primeros 64 caracteres:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+d_0RU8qgmnD7zWbjNsXBTw fn host_tcp(host : String, port : Int32, request : String) -> String = "env" "tcp"
+TUK4Ioh067lk3ktQ_G2MmQ pub fn exchange(host : String, port : Int32, request : String) -> String {
+dGItQAf5pewT4R4IT3VeXg let response = host_tcp(host, port, request)
+UtJWlmOAQha5mmbV_wT_Qg let size = response.length()
+L8w2_JsEHBl6te10QTWrkA let preview = response.clamped_view(start=0, end=64).to_owned()
+4cnwfaCzeBUUr8D_mJgmZg "moonbit-tcp(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+2vKW1atv_ty4X0VkNPPFBA `src/worker/tcp.js` llama a `connect()` de Cloudflare Workers para establecer una conexión y leer y escribir datos de flujo; el límite máximo de lectura por vez es `MAX_BYTES = 65536`, y al finalizar cierra el socket en `finally`:
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+9OcZHbxENITehy5bvhRtrQ import { connect } from "cloudflare:sockets";
+YmJnNYXUzw2ytU9Qeb7Gew const socket = connect({ hostname: host, port }, { secureTransport: "off" });
+4o0QiHoloUtC_B_SAO0f5g try {
+wqBEQLymiRqgoCFkJ93pPg await socket.opened;
+uORWT45VHFnUnD_qkt_3eQ const writer = socket.writable.getWriter();
+lRsuGQMuy4CCgyYV1WAo7Q await writer.write(encoder.encode(request));
+8uGz8EJ_NygfHaMbHfOl3Q const reader = socket.readable.getReader();
+1rYuDMxglhLzOH4xpykp1w } finally {
+PbeVf4uQCUKb73T4OczWtg socket.close();
+j9puHgaNvpb1sY_XsgqlVw ```
+_5fDMmxBusrGmKBt5xWOYw `src/worker/wasm.js` añade un `try/catch` a `tcpExchange` y, si se produce una excepción de conexión, devuelve a MoonBit `"TCP_ERROR: <mensaje de error>"`:
+np03Q-MGWKSw_Hw9z3Em7Q Para ejecutarlo localmente, es necesario permitir que `workerd` acceda al bucle de retorno local y a la red. `workerd.capnp` configura el servicio `internet`:
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+UlN6U0-HApgaFxpHo-f2cg ( name = "internet",
+QwtpopjawQ951I9P2wxK-g network = (
+2CA9dFGxv3MUXaBK4rGA5g allow = ["public", "private", "local"],
+j9puHgaNvpb1sY_XsgqlVw ```
+qV-O-BsTVsyFTIR8RmcXVg El archivo complementario `lib/tcp-server.js` escucha en `127.0.0.1:19999` y, al recibir datos, devuelve `"echo:" + payload` y cierra la conexión. Todas las pruebas de `/tcp` pasan con un `workerd` independiente localmente; sin embargo, la cuenta de prueba actual devuelve `TCP_ERROR: proxy request failed` al ejecutar `connect()` en línea en Cloudflare. Por ello, `./dist.js` omite por defecto la verificación TCP en línea, pero se puede forzar su ejecución con `CF_TEST_TCP=1 ./dist.js`:
+531mxmFIoCZcLErFKjJKgA # Paso 5: Optimización del tamaño (`moon-wasm-opt`)
+YtXEdjbWMYa7A79Sz36UNw `lib/build.js` llama a `moon-wasm-opt` (Binaryen 125), incluido en la cadena de herramientas de MoonBit, para realizar una segunda optimización después de la compilación `release`:
+NYyrP3lZVUwWjL-QEKlAmQ | Fase | Tamaño |
+uZ967RSJjCE0PhQqdkFlZg | debug | `14.9 KB` |
+Y5VhSxJCnp9g13yhZ4ILIQ | release | `6.2 KB` |
+-uhifyu5cyzzjZQJloAieA | release + `moon-wasm-opt` | `4.0 KB` (reducción de 2.2 KB, 35.9 %) |
+FAIAlgk0S5hz9f8FlomRKA | Tras compresión con Brotli | `1.8 KB` |
+rqpJW7tkEy8glWjjpLGweA Los comandos utilizados son los siguientes:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+APUoAQqjdjpJ-cGJh6JEXQ moon build --target wasm-gc --release
+kCfLQjukc6gUQMG6FYE5yw moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
+Zq5HO8ATEbGRug3oQlEioA --enable-gc --enable-reference-types --enable-multivalue \
+f9RIkhGB_rtYXXqXch0WXg -O4 --converge --strip-debug --strip-producers --strip-target-features \
+sLEfC8IdXKiQX17TUh8pzw -o _build/mooncf.wasm
+j9puHgaNvpb1sY_XsgqlVw ```
+fzXUmoMCqde8YIFL3mYI-g Los efectos de los parámetros se dividen en tres grupos:
+buH2sWWjk-KeWsryJeY7Ew `--enable-gc --enable-reference-types --enable-multivalue`: activa WasmGC, los tipos de referencia y el soporte de múltiples valores de retorno.
+gSF2fD0KNeW6JkfSjjtLig `-O4 --converge`: aplica el nivel más alto de optimización e itera hasta que el tamaño deje de cambiar.
+b8v7k4vD_cbboGYxuEQv5A `--strip-debug --strip-producers --strip-target-features`: elimina la información de depuración y las secciones de metadatos que no son necesarias en tiempo de ejecución.
+x1mEtFJeBKdztFGpNpvapQ Hay dos tipos de passes que no se pueden activar: `--gto` / `--remove-unused-types` / `--type-merging` requieren la suposición `--closed-world` y romperían los módulos de biblioteca con `imports` del host; `--minify-imports` modificaría los nombres de las importaciones y rompería las convenciones de módulos y vinculaciones integradas de `workerd`:
+0z3kh6O4nLH3y_cwOkfdNw # Paso 6: Enrutamiento, pruebas y publicación
+I3MENHxRTdUZBqIEV8EO6A # Enrutamiento HTTP
+GkjCIcb-TvO2outtfkXGPQ | Método | Ruta | Descripción |
+aO5HD65P_QM3wYMTCyD5jA | `GET` | `/` | Información sobre el tiempo de ejecución, las exportaciones de Wasm y el soporte de JSPI |
+sQEtIyv70CE1S-pegByung | `GET` | `/hello?name=World` | La cadena se pasa a MoonBit, que la concatena para generar un saludo y la devuelve |
+ueG6fw9flatPxrOdxK_t0w | `GET` | `/analyze?text=Hello%20世界%20👋` | Longitud UTF-16, número de puntos de código, primer carácter, primeros 3 caracteres y resultado invertido |
+9dGOJFFIXGAqWOnwiakxow | `POST` | `/echo` | La cadena del cuerpo de la solicitud se devuelve tal cual (los métodos distintos de POST devuelven `405`) |
+y55VUxikyDdA5QwFkxECcw | `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit llama a `UPSTREAM.fetch` a través de JSPI |
+tW9taSLwhKM2xMsDwyhYJA | `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit llama a `cloudflare:sockets` a través de JSPI |
+sEsj9vuRJhlAzbIsJyvECQ | Otros | Otras rutas | Devuelve `404` `{ error: "not_found" }` |
+m_MrGuTpAJpyzs5l43xwxQ # Pruebas automatizadas y publicación
+-e3AB2P9hCbGLlWs_eDMzQ `./test.js` realiza tres verificaciones sucesivas: compila y comprueba la reducción del tamaño, verifica estáticamente las 5 exportaciones de `wasm:js-string` y las constantes de `wasm:js/string-constants`, y arranca `workerd` junto con el servicio local de eco TCP para ejecutar todos los casos de prueba HTTP/JSPI/TCP de `lib/cases.js`:
+a6jRZsTt4qAlzORv1jayxQ El despliegue en línea lo realizan `./dist.js` y `lib/cloudflare.js` llamando directamente a la API REST v4 de Cloudflare Workers, sin necesidad de instalar `wrangler`. Antes del despliegue, exporta `CF_ID` y `CF_TOKEN` en `~/.config/token/cf.js` (o especifica la ruta mediante `CF_CONFIG`):
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+2FHQ4xQLtWXqfXa1ePRONg export const CF_ID = "Cloudflare Account ID";
+KjxhZ0R35RnNgXLLwnNwPA export const CF_TOKEN = "API Token con permisos de edición de Workers";
+j9puHgaNvpb1sY_XsgqlVw ```
+9eNCLV3QLJ0snzqMIfpBTw Después de ejecutar `./dist.js`, el script recompilará y optimizará el `.wasm`, subirá `mooncf-upstream` y `mooncf-app` y vinculará `UPSTREAM`, habilitará los subdominios de `workers.dev` de ambos y ejecutará la validación `onlineCases` contra la dirección en línea.
+weVLK3yrnaWgilJvwlM0wg # Comandos comunes
+VadaRs-VdzC3ZPPyiRn7Fg | Comando | Descripción |
+asL91_fXIdWPokjTgoKFRQ | `bun install` | Instalar dependencias (incluye `workerd`) |
+mjV0FasCrfnH3OIvuvkWZg | `./build.js` | Compilar, optimizar y mostrar el tamaño del `.wasm` y de Brotli |
+Iz1_ELuyTc73_rDaHU_Acw | `./test.js` | Ejecutar el build, los imports estáticos y las pruebas de integración locales |
+r-uj2K9u8OMU-glL0tEx8Q | `./dev.js` | Iniciar `workerd` local (`127.0.0.1:8787`) y el servicio TCP echo (`127.0.0.1:19999`) |
+FEvfV4Uxc1A8mZ4RNxTNNQ | `./dist.js` | Publicar en Cloudflare y ejecutar la validación en línea |
+JxMiRnl3C_jcYaWk5lQ5Hg | `CF_TEST_TCP=1 ./dist.js` | Publicar y forzar la validación TCP en línea |
+cnHKOlDaQ8nhRecEJTQqJg # V. Próximos pasos
+Fxe8W59L5o75wFUTA0eYNQ El proyecto actual ha validado la forma en que colaboran `wasm-gc`, JS String Builtins, JSPI y `cloudflare:sockets`; los próximos pasos consisten en extender estas capacidades como bibliotecas de cliente independientes para PostgreSQL y Redis:
+jfeXH_FHO6dToKz4C_QCzQ **Capa de transferencia de flujo de bytes (`mooncf/socket`)**: transformar la solicitud de texto individual actual en un puente de lectura/escritura de flujo de bytes binario de conexión persistente (`Bytes` / `Uint8Array`), con soporte para `secureTransport: "off" | "on" | "starttls"`, upgrade de `socket.startTls()` y manejo de timeouts.
+e7W626B4Cy6alAB66mniHQ **Cliente de Redis (`mooncf/redis`)**: implementación en MoonBit puro del análisis y codificación por flujo de RESP2 / RESP3, con soporte para `AUTH` / `HELLO`, comandos comunes de KV/Hash/List/ZSet, Pipeline y `MULTI` / `EXEC`.
+sHQUKhdtDeHeg1Ah8oTxtw **Cliente de PostgreSQL (`mooncf/pg`)**: implementación en MoonBit puro del Wire Protocol v3, incluyendo `SSLRequest`, `StartupMessage`, autenticación Cleartext / MD5 / SCRAM-SHA-256, consultas parametrizadas Simple/Extended Query, transacciones y decodificación de tipos comunes.
+ykLYTspy865uYdn6tHVV0Q # VI. Referencias
+SXkRG4Lkk-j-i_5-TFCuMw [Blog oficial de MoonBit: descripción del soporte para JS String Builtins](https://www.moonbitlang.com/blog/js-string-builtins)
+HTr4-DattJt1KWPlHtkemQ [Documentación oficial de MoonBit](https://docs.moonbitlang.com/en/latest/index.html)
+rdn7zlVSTCpFPcRvjguQYA [Repositorio de la propuesta de WebAssembly GC](https://github.com/WebAssembly/gc)
+9XBZvgGlvIyqKEqh2bHysA [Propuesta de WebAssembly JS String Builtins](https://github.com/WebAssembly/js-string-builtins)
+I7niAmxzmgq-atm_aZXFYQ [Propuesta de WebAssembly JavaScript Promise Integration (JSPI)](https://github.com/WebAssembly/js-promise-integration)
+DcHP3UwJl-4Ns-CREL5PJg [Blog oficial de V8: Introducing the WebAssembly JSPI API](https://v8.dev/blog/jspi)
+_wbjqLS4omX8gkOYXfOYLA [Repositorio open source de Cloudflare workerd](https://github.com/cloudflare/workerd)
+vhl05MzZPZOuoo76j6LROg [Documentación de Cloudflare Workers: TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
+jjwv0IG3jgLHHuNY3VhM6w [Documentación de Cloudflare Workers: Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
+3in7goloSO7soSPgEbaZDg [Dirección de la demo en línea de mooncf](https://mooncf-app.5kk.workers.dev/)
+@README.md/ro/J1w7GLtdnqCsoNjA6FQwEA
+3YyOtSM_c7kzx48L9kxvug # mooncf
+eS4Vpk3hhWgbGfkBKV8XZg Proiect minim de punere în practică pentru MoonBit `wasm-gc` și `workerd` standalone. În prezent au fost implementate cu succes rutarea HTTP, șiruri de caractere fără copiere prin JS String Builtins, `fetch` asincron prin JSPI și conexiuni TCP prin `cloudflare:sockets`; după optimizare, dimensiunea fișierului `.wasm` este de 4,0 KB (1,8 KB după compresia Brotli).
+8-8HMCn0YPDHLUJ6wBF-1w Pe baza acestui nivel de referință, următorul pas al proiectului va fi crearea de biblioteci native de conectare la PostgreSQL (Wire Protocol v3) și Redis (RESP2 / RESP3), destinate utilizării cu MoonBit `wasm-gc`, encapsulate pe baza `connect()` de la Cloudflare.
+vB6BP5aWUkj15hnjk6sb2w # I. Context
+mJ0ieOC7v-m1FtllEK-j9A Cloudflare Workers și motorul de rulare open-source `workerd` rulează pe V8 Isolates, cu limite stricte privind dimensiunea pachetului de scripturi și timpul de pornire la rece. Într-un astfel de mediu, introducerea limbajelor care nu sunt JavaScript s-a lovit anterior în principal de trei obstacole:
+VTW37v16g0PVjKv0kd-KoQ **Dimensiunea motorului de rulare**: limbajele cu colectare de gunoi (de exemplu, Go) trebuie, de obicei, să încapsuleze motorul de rulare și GC în fișierul `.wasm`, ceea ce duce adesea la dimensiuni de câțiva MB; Rust are o dimensiune redusă, dar logica de business necesită gestionarea proprietății și a codului de legătură `wasm-bindgen`.
+Mpbv-S1fR-iMnSDQ0OzeXw **Costul de codificare/decodificare a șirurilor**: Wasm-ul tradițional nu are un tip nativ pentru șiruri, astfel că la fiecare transmitere de șir între JS și Wasm trebuie efectuate conversii UTF-8 / UTF-16 și copieri de memorie în memoria liniară.
+CK_LtRM_Yf0z5LRb1oURsg **Adaptarea I/O asincron**: logica de la margine depinde în mare măsură de `fetch` și de conexiunile de rețea; Wasm-ul tradițional, sincron, nu poate aștepta direct un `Promise` din JS, iar trecerea la instrumentarea Asyncify mărește dimensiunea produsului final.
+OUM4aJXT7Pk2iBBn0wKOjQ MoonBit, împreună cu trei caracteristici WebAssembly, rezolvă simultan toate cele trei tipuri de probleme:
+AEmDj7eNSQHbpWXrtxn2mA **WasmGC**: aranjarea obiectelor și colectarea de gunoi sunt predate direct motorului gazdă V8, nefiind necesară includerea unui motor de rulare în `.wasm`.
+Qlt8sJRsCINYGIgxqHD3tg **JS String Builtins**: prin `wasm:js-string` și `wasm:js/string-constants`, tipul `String` din MoonBit corespunde direct obiectelor de tip șir JS din V8, permițând transmiterea și returnarea parametrilor fără copiere.
+dUpfBZv96EhqB4r6-2JfuA **JSPI (JavaScript Promise Integration)**: prin `WebAssembly.Suspending` și `WebAssembly.promising`, V8 suspendă și reia stiva de apeluri Wasm, permițând ca MoonBit să apeleze API-urile asincrone ale gazdei folosind o sintaxă sincronă obișnuită.
+T-XRNFXfZVnuKaIRmSKVAQ În versiunile timpurii, `workerd` nu transmitea opțiunile de compilare necesare pentru JS String Builtins la încărcarea modulelor `.wasm` statice, ceea ce ducea la eșecul instanțierii modulelor care foloseau `wasm:js-string`. Noua versiune de `workerd` (versiunea testată în acest articol: `workerd@1.20261216.1` / V8 `16.0.141.12`) a adăugat indicatorul de compatibilitate `wasm_esm_integration_builtins` și oferă acum suport nativ pentru JSPI, permițând acestei combinații să ruleze complet atât local, cât și în mediul de producție.
+cNK8145dKd_KQ_ICoOlXLA # II. Obiective
+KchkO6xcMu5v0P8hAQ-RZQ Furnizarea unui șablon minim de proiect MoonBit `wasm-gc` + `workerd`, care poate fi descompus și reutilizat direct.
+RNjA9Gfhg8W2cqnh41Hc-A Validarea comunicării fără copiere a `JS String Builtins` pentru ASCII, chineză și perechi de caractere emoji.
+LBA2Qh-wkCXWohAMcznnHA Validarea punții asincrone prin JSPI pentru `fetch` și conexiunile TCP de ieșire prin `cloudflare:sockets`.
+FpLI6oJygC_825aWqcDqFw Furnizarea parametrilor de optimizare a dimensiunii pentru `moon-wasm-opt`, a testelor automate locale și a scripturilor de publicare prin API-ul Cloudflare, pentru a pune bazele viitoarelor biblioteci de conectare la PostgreSQL / Redis.
+iMk1z6Xvmnn70Qu6co3BMA # III. Arhitectură și lanț de instrumente
+8PPqd276qIYEoRJu2qdOoA # Relații de apelare
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+FlqRpwfRWgmh_PVVSkOIhQ Client["Client HTTP (curl / browser)"] --> Index
+lGkMu5bYkhtv6wpSH2UldQ subgraph Workerd["workerd (127.0.0.1:8787 / Cloudflare Workers)"]
+4Sqht0LMydJa7Ssqyks8Fg Index["src/worker/index.js — Rutare HTTP"]
+k8VL0pgyw153Zpl6A2EShA WasmJS["src/worker/wasm.js — Împachetare JSPI (promising / Suspending)"]
+1lJ8zstGDaDYV1Wdj9hLXw Wasm["mooncf.wasm — MoonBit wasm-gc (4,0 KB)"]
+TANJBRpwvnKXPtQQdHUYyQ Upstream["src/worker/upstream.js — Legare serviciu UPSTREAM"]
+alFQSy-TzuWb2yvmhTM85w TcpJS["src/worker/tcp.js — cloudflare:sockets"]
+RqbtJ32ttHHveBThUJiJHQ Index -->|"apelează funcția exportată"| WasmJS
+FHvN8sRYYGevW-QXVuOOTQ WasmJS <-->|"String fără copiere (JS String Builtins)"| Wasm
+cHiwgXrshFChHai1917BuA Wasm -.->|"env.fetch (suspendare/restaurare JSPI)"| Upstream
+Jqb0v7ObjZUQVOg4wiUJfA Wasm -.->|"env.tcp (suspendare/restaurare JSPI)"| TcpJS
+rpfE0KLNyXrnsBzeGhcCaA end
+m7v3hGNWB3JO7iW1UsDzhg TcpJS -->|"connect() TCP de ieșire"| TcpSrv["Serviciu TCP (127.0.0.1:19999 / internet)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+qGaDpkCSXQESWJER8cCvGw `index.js` se ocupă de primirea cererilor și de distribuirea rutelor, `wasm.js` se ocupă de instanțierea fișierului `.wasm` și de puntea asincronă prin JSPI, iar procesarea șirurilor și asamblarea rezultatelor se execută în `_build/mooncf.wasm`.
+444GUBdwpI1p_tFgApnfCQ # Lista directoarelor
+IlhqBDmY6l_pl4v84yXMfA **Cod sursă MoonBit (`src/`)**
+WZjAbD6XyZinadJ-G4puqQ `src/moon.pkg`: configurația pachetului rădăcină, declară tipul `foreign_library` și opțiunile de legătură `wasm-gc`
+rk2nJWrAGf0HaovAk2SowQ `src/app.mbt`: exportă `hello` / `analyze` / `fetch_summary` / `tcp_exchange`
+p8FsK_VJ9ifN0oWphE6uUQ `src/text/`: `text.mbt` și `moon.pkg`, pentru concatenarea șirurilor și analiza Unicode
+5bL3_G6VYN7Qf2RY12Vtig `src/fetch/`: `fetch.mbt` și `moon.pkg`, pentru importarea `env.fetch` și returnarea unui rezumat al răspunsului
+lh1xsZXvPezdCRT2w4ktrA `src/tcp/`: `tcp.mbt` și `moon.pkg`, importă `env.tcp` și returnează un rezumat al răspunsului TCP
+xvVujCtCA8b3NtaMrTjNag **Stratul gazdă Worker (`src/worker/`)**
+oFeM6GWOGPSENn4XhQhakQ `src/worker/index.js`: punctul de intrare `workerd` și rutarea HTTP
+77uLNqoFHTQmD4D15ZYUfQ `src/worker/wasm.js`: instanțiază WASM și împachetează `fetch` / `tcp` cu JSPI
+kDXve7fZi5kC1ayYxbLX_w `src/worker/tcp.js`: implementarea citirii/scrierii pentru `connect()` din `cloudflare:sockets`
+B8HTzqbKzh3a5oos-tpDcA `src/worker/upstream.js`: Worker upstream cu întârziere prin `scheduler.wait()`
+GGmQ9TajqR39rngpRREFNQ **Configurații și scripturi (directorul rădăcină și `lib/`)**
+MkZCH6US1nO264v5A5OxDQ `workerd.capnp`: configurație locală independentă pentru `workerd`
+5ee5y8CHyxt1vhJeFeA-OA `moon.mod`, `package.json`: lista de module MoonBit și a dependențelor Bun
+mSm-wf0EVJhGz3QnGLSqTA `build.js` / `lib/build.js`: compilează MoonBit, comprimă cu `moon-wasm-opt` și calculează dimensiunea Brotli
+U_AsCHGYXDOFTuhrM5a-WA `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`: verificarea importurilor statice și testele de integrare cu `workerd`
+WyOs_k1Tws7xEhnLwYy-YQ `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`: pornirea unui `workerd` local și a unui serviciu TCP echo
+meZS-hpWIefQbjtPSDxDKw `dist.js` / `lib/cloudflare.js`: Încarcarea Worker-ului prin Cloudflare API și verificarea online
+vSWbEsx0qiEOqGP86gBy7w # Versiunile lanțului de instrumente
+Ym6FO2WiB1ZLCnxw83GtYA | Instrument | Versiune |
+7MW-aXiAPjJl3ysqtOfbDw | MoonBit | `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` |
+UgA7SMDXR3MDnoIIImnXGg | workerd | `workerd 2026-12-16` / `V8 16.0.141.12` (`workerd@1.20261216.1`) |
+Cr3QKRsqG_CId1dWypb8YQ | Bun | `1.4.5` |
+4Z7OqSY4DiTDKjgksbsq_w # IV. Punerea în practică pas cu pas
+HZfIXFb4QQ-kC7Sl1I1ktg # Pasul 1: Pornirea inițială
+G5rtY2WCTWYrenmPTxr9Fg După instalarea dependențelor, rulați `./test.js` pentru a confirma că MoonBit, Bun și `workerd` de pe mașina locală pot colabora corect:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+_JF_O1kXREEVHglAkXkaiQ bun install
+2LjD9R37nvd6rwxBYZcuuA ./test.js
+j9puHgaNvpb1sY_XsgqlVw ```
+APNz-kPllhkqVz_FnOMAVw După trecerea testului, se va afișa următorul rezultat:
+GnmLvQW5ugSKK6rcLVfdxw ```text
+cInP850b2himClbDMJRjag PASSED moon-build-release-wasm-opt: 6.2 KB -> 4.0 KB (saved 2.2 KB, 35.9%), br=1.8 KB
+trzxptARkijb5k5ERP8Wqg PASSED wasm-js-string-builtins-imports
+d4SlizeIfv-vg2GsTAnKTA PASSED workerd-start
+yIfFXL_j_nj5Cu3z-VpGRw PASSED http-root
+72Q0hid6n4GLCs_lhk8QVA PASSED http-hello-unicode-string
+vdh1fyYv-Pebn7hPWnJgiQ PASSED http-echo-post-body
+-N3KQ3IiQORAXfKzcypZUQ PASSED string-analyze-builtins
+xjmd1NJCw63GxZf7hHaL4A PASSED string-analyze-empty
+o50xxMZWRsJLkyl2HGfOdw PASSED async-fetch-jspi
+i0AtTWTOQ_vsw6WEnL6qXQ PASSED tcp-connect-local
+jWZo28F_Jki86sBfuVttAg PASSED http-not-found
+NL1PezeKDWlKaUD9TvKvNg PASSED http-method-not-allowed
+egfEmif1aKhPIjIWWK3N-g SUMMARY passed=12 failed=0 skipped=0
+j9puHgaNvpb1sY_XsgqlVw ```
+wrelyDSCMy54YghAtqbUXA Dacă doriți să solicitați manual fiecare rută, puteți rula `./dev.js` pentru a porni serviciul local. Acest script ascultă simultan pe `127.0.0.1:8787` (HTTP) și `127.0.0.1:19999` (TCP echo):
+IvYB-8GN3Em4pXgppeN0-w ```sh
+REhIfE_7dLe1vXWFpAOndA ./dev.js
+j9puHgaNvpb1sY_XsgqlVw ```
+rIoKabFR5dTB0O_WuBxdDg Apoi puteți folosi `curl` pentru a verifica interfața:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+WukVFbuBtqVqDTLBlv-V5A # Starea de rulare, funcțiile exportate și suportul JSPI
+e8uY9ssPMgJX5-Hx1BZykw curl http://127.0.0.1:8787/
+5UL20KtMkfqRJ7HIfHu7og # Transmiterea unui parametru în chineză, returnarea unui șir de salut
+6TKDEkCc21K3f14su-PUJA curl 'http://127.0.0.1:8787/hello?name=MoonBit%20%E4%BD%A0%E5%A5%BD'
+cYOXT6BLRXasr4bDijmXfg # Analiza unui șir care combină ASCII, chineză și emoji-uri
+l4QeCAqW0Ofxj48DR6o2UQ curl 'http://127.0.0.1:8787/analyze?text=Hello%20%E4%B8%96%E7%95%8C%20%F0%9F%91%8B'
+TEiRpFbHQplOVJ3Q5UYA0w # Trimitere și primire de text pe mai multe linii prin POST
+EXXl1JMR8UNGDH8Q_vH7wA curl -X POST --data-binary 'line1
+NEbNgvAd03MYcvEPotGIfg Salut 👋' http://127.0.0.1:8787/echo
+NyT6K0FPlLL5iDmZgASEuw # Solicitare asincronă către o interfață cu întârziere prin JSPI
+UpHBfMY2px21jFrpyCBFmg curl 'http://127.0.0.1:8787/fetch'
+zYNClnpPmGsRWAlR9R9jsg # Solicitare către serviciul TCP echo de pe portul local 19999 prin JSPI și connect()
+8XMLcbnbj3i9QGmidEMntA curl 'http://127.0.0.1:8787/tcp'
+3vLBovOCAW6-rdDE-H7WgQ # Trimiterea unei cereri HTTP/1.0 brute către example.com:80 prin TCP
+VkyHowY8TDFZaDt_-s8XjA curl 'http://127.0.0.1:8787/tcp?host=example.com&port=80&message=GET%20%2F%20HTTP%2F1.0%0D%0AHost%3A%20example.com%0D%0A%0D%0A'
+j9puHgaNvpb1sY_XsgqlVw ```
+sZR4pf5Zp_RD3pTju_vINQ Codul din depozit a fost, de asemenea, implementat la <https://mooncf-app.5kk.workers.dev/>. Înlocuiți `http://127.0.0.1:8787` din comenzile de mai sus cu adresa online pentru a accesa direct (pentru restricțiile TCP online, consultați pasul 4).
+m-PSzoMCJwiddCSWj8t2fQ # Pasul 2: Copiere zero a șirurilor (JS String Builtins)
+DxJIOch7RZ1ZzRWh7FcTaw Fără JS String Builtins, schimbul de șiruri între JS și Wasm necesită codare, decodare și copiere prin memoria liniară. După activarea acestei funcționalități, `String` din MoonBit corespunde direct referințelor native de șiruri JS din V8, iar transmiterea parametrilor, returnarea valorilor și concatenarea șirurilor nu mai implică copierea memoriei liniare.
+Vf6eHjHnOA9b1URBlyntsw Fișierul de configurare al pachetului rădăcină `src/moon.pkg` este următorul:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-vbHT3Nl_gq0Rn9wWzNK_Q pkgtype(kind: "foreign_library")
+9Keb930daVZpIVlmF_thzQ import {
+bkZxSenbUKEnQSZlWJaBbA "mooncf/src/text" @text,
+hhoMipU2LHkrjSpWNSygnw "mooncf/src/fetch" @fetch,
+tQThzR6bQzaXbMTlHKyZ-w "mooncf/src/tcp" @tcp,
+Tkvea22DZ9BE2vLTJbjjjg options(
+ecjdxzitBWoLx2a-GNi-0A link: {
+2AkWqsXZMYNV5jsVU76tWQ "wasm-gc": {
+z13QCWPjWgoJkwEvTW0cmA "use-js-builtin-string": true,
+5I_mVyfQucY9OtDZq2bqUg "imported-string-constants": "wasm:js/string-constants",
+j9puHgaNvpb1sY_XsgqlVw ```
+bFcE5W_FZYZvQTH8W0fTeg `foreign_library` indică faptul că pachetul rădăcină este compilat într-un modul de bibliotecă ce poate fi apelat de gazdă. Pachetele copil `src/text/moon.pkg`, `src/fetch/moon.pkg` și `src/tcp/moon.pkg` sunt declarate ca `pkgtype(kind: "library")` și au aceleași opțiuni de legare `wasm-gc`.
+JgWm15PaNtGLLVzXV513hQ `src/app.mbt` folosește `#export_name(...)` pentru a exporta funcția de intrare, iar `src/text/text.mbt` utilizează direct metodele standard pentru șiruri:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+-lgyxvTOfnaX7KbdjEPPyA pub fn hello(name : String) -> String {
+MDzrFgEUgU8bFt9rpWwdEQ "Hello, " + name + "! 👋"
+1KKGCI8PTj5cfKb0ojBUeA pub fn analyze(text : String) -> String {
+He782LAPlpc3esopmbUssw let code_units = text.length()
+kDFZGDTP98HjXpgv1Coolw let code_points = text.char_length()
+eDJUecB90t0SR6O2pare1Q let first = match text.get_char(0) {
+6buW9ivfDp9wtsJcegC31A Some(c) => c.to_string()
+0aKgbxYg-aroVUnPoxWhCg None => "<empty>"
+6eSwJPCqJgpn5jO3TEvKVw let prefix = text.clamped_view(start=0, end=3).to_owned()
+y6w8rdJrgQpIJLAQ3DjcDQ let reversed = text.rev()
+FnAo2U6ZsmfECPzAYQ6xOw "code_units=" +
+DyAGc-BMapB2L6gH2M7Apw code_units.to_string() +
+PsU3VNy2AyMHle23lRbFYA "|code_points=" +
+iMPXu4-BFDJ3bwWNAzUKQQ code_points.to_string() +
+LAWx6_HyEABagOt80Tkx_A "|first=" +
+EcbC90qmRGdXbwgUxRECkw first +
+O555ZiOsV459Mn_j-1IR5g "|prefix=" +
+4YwwKBFTLySZjqMdGxS1nQ prefix +
+ZM6tObBZZWYxTTFdt61KNQ "|reversed=" +
+yEqo0kzJ4Xbp4zDy62x75A reversed
+j9puHgaNvpb1sY_XsgqlVw ```
+StpYFNSng0i0ha_Ulmh4Og Când se transmite `"Hello 世界 👋"`, `/analyze` returnează `code_units=11|code_points=10|first=H|prefix=Hel|reversed=👋 界世 olleH`. Emoji-ul `👋` ocupă 2 unități de cod UTF-16, prin urmare `length()` este `11`, iar `char_length()`, care numără puncte de cod Unicode, este `10`; `rev()` nu va rupe perechi de surrogat.
+LChkuIfqXBsFjqsTh1HazQ Pe partea gazdă trebuie activat semnalul de compatibilitate în `workerd.capnp`:
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+NwKNFQvS-2_9w1NyG96P_Q compatibilityDate = "2026-12-01",
+sHJwB_9s2krce_ZnZg4smA compatibilityFlags = ["wasm_esm_integration_builtins"],
+j9puHgaNvpb1sY_XsgqlVw ```
+RExFGDCzQYHxEkCgQwugFw Dacă acest semnal lipsește, `workerd` va trata `wasm:js-string` ca pe un import obișnuit, ceea ce va duce la eșecul instanțierii.
+J1BaDlWWDJIfxl7kbzRldw Folosind `lib/wasm.js` pentru a analiza `_build/mooncf.wasm`, se pot vedea toate importurile statice:
+GnmLvQW5ugSKK6rcLVfdxw ```text
+C0Ss7UZmfQzDHTxrjTrwNQ env.fetch
+wB8EQDicHGcffSdD6cIimg env.tcp
+_0LHHqS0iR7-Llx9o5z6Ug wasm:js-string: length, charCodeAt, concat, fromCodePoint, fromCharCodeArray
+7CljL92Kysh7ajxAiFTFTA wasm:js/string-constants: 18 constante de șir global
+j9puHgaNvpb1sY_XsgqlVw ```
+c2kgAI5aU_v7NEI3BBlOAQ La accesarea `GET /` în timpul rulării `workerd`, `WebAssembly.Module.imports()` va returna doar `env`, deoarece built-in-urile și constantele de șir sunt furnizate direct de embedder.
+tD0Hg5HOTmoULg5FaxauCg # Pasul 3: `fetch` asincron (JSPI)
+IF5mM7_3BNAv-TchCsgIcA `moonbitlang/core/async` nu dispune în prezent de o implementare a buclei de evenimente `wasm-gc`; apelarea directă a `@async.sleep` va genera eroarea `sleep() is unimplemented on WASM backend`. Acest proiect utilizează JSPI pentru I/O asincron: partea MoonBit menține scrierea funcțiilor sincron, iar în timpul așteptării V8 suspendă și reia stiva de apeluri Wasm.
+doEW__viRbYQpI5_tLmbkw În primul rând, declară funcția de import gazdă `env.fetch` cu semnătură sincronă în `src/fetch/fetch.mbt`:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+yZ4GhfcRJO9Mrc3rVT9P6g fn host_fetch(path : String) -> String = "env" "fetch"
+gS9hf8l2YDw9NtEjZh-ouQ pub fn summarize(path : String) -> String {
+GBX93fLFT6JU0fGgJvnqog let body = host_fetch(path)
+6S7BvPO6UeOoe82UzceB1Q let size = body.length()
+aXQlouLiHDazyoYH71Fe7w let preview = body.clamped_view(start=0, end=32).to_owned()
+okd9nUTOvIMgoJwLNPOftQ "moonbit-fetched(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+n4e4k65Oj5w1cyJWR8H9lg Apoi, configurează ambalarea JSPI pe ambele părți din `src/worker/wasm.js`: importurile asincrone sunt ambalate cu `WebAssembly.Suspending`, iar intrările asincrone sunt exportate cu `WebAssembly.promising` ca funcții care returnează `Promise`:
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+sPRsNlmhjTbw2LozUu5FOw const imports = {
+jtWfcGkj1FWRqelSn60Rhg env: {
+Ip7-a_swdQc8OqURxZTzXQ fetch: new WebAssembly.Suspending(async (path) => {
+jDzZjhhjl8uGMJYdmfMgyg const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
+GusVr6G_2xnp-IDPxEa73A return await response.text();
+S_tpXwRXqZWQP-1TCbfBDA tcp: new WebAssembly.Suspending(async (host, port, request) => {
+4o0QiHoloUtC_B_SAO0f5g try {
+I9h6CGWv8Pqtq_8PlbjtzQ return await tcpExchange(host, port, request);
+SiQwEVgbF21D0seUInBxwg } catch (error) {
+uyjfqo1XN95cRjCoqAGCUA return "TCP_ERROR: " + String(error?.message ?? error);
+vBztLbIbHYxgM45Ckam4vA const instance = new WebAssembly.Instance(wasmModule, imports);
+RWDU9abFYn0FozzfCquMQw const ex = instance.exports;
+7Ed4YcMW-e1t_nbzZzCN0g return {
+97x2Y6M-YS3cL7-522vkgA hello: ex.hello,
+2R07NULW5uCLtC4sKgy-pQ analyze: ex.analyze,
+_cJBOekEMndzESUxe4z0jA fetchSummary: WebAssembly.promising(ex.fetch_summary),
+WzQ-JQ6ut0fCkboP3Vz_6w tcpExchange: WebAssembly.promising(ex.tcp_exchange),
+j9puHgaNvpb1sY_XsgqlVw ```
+ltS2YPYjVYlujdewDMWvlg Pentru a verifica procesul de suspendare și reluare, `src/worker/upstream.js` folosește `await scheduler.wait(ms)` pentru a construi o întârziere asincronă reală:
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+mXD3EUb9cJYvKqGhB3Vrww export default {
+6SgTx7AKHZhgtfzJoAN_OA async fetch(request) {
+QnTSiJ-gTLpCGIBvt8f3TA const url = new URL(request.url);
+v0xtGNaUKdhXHnbccsRaUg if (url.pathname !== "/delay") {
+0yh2Oe56oAaraJ0nv5xcng return Response.json({ error: "not_found" }, { status: 404 });
+aJpkWG2oteDktTjuoLHMXA const ms = Number(url.searchParams.get("ms") ?? 200);
+QzKUX6jQAMZ8GqQ2-5wCqw const body = url.searchParams.get("text") ?? "upstream ok";
+7JTrf0CHrpqsKzBZqRMPsw await scheduler.wait(ms);
+ga9dprrDKGltp5I1cATXjg return new Response(body, {
+6-25RmsuwgYX_k3QHDA70g headers: { "content-type": "text/plain; charset=utf-8" },
+j9puHgaNvpb1sY_XsgqlVw ```
+CrzQnhNpArppSFD7ZprTKg Când se solicită `/fetch?path=/delay?ms=300&text=...`, V8 intră în Wasm prin `fetchSummary`, apelează `host_fetch`, atinge importul `Suspending` și suspendă cadrul de stivă curent; odată ce `upstream.js` returnează răspunsul, V8 reia cadrul de stivă, continuă execuția `summarize` și rezolvă în final `Promise`.
+o6VVQDgJ62iplXY69vVgMg # Pasul 4: TCP nativ (`cloudflare:sockets`)
+jqQcPrH-8CdW7RMEie4d-w TCP-ul în direcție externă reutilizează același mecanism JSPI. `src/tcp/tcp.mbt` declară importul `host_tcp` și returnează un rezumat din primele 64 de caractere:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+d_0RU8qgmnD7zWbjNsXBTw fn host_tcp(host : String, port : Int32, request : String) -> String = "env" "tcp"
+TUK4Ioh067lk3ktQ_G2MmQ pub fn exchange(host : String, port : Int32, request : String) -> String {
+dGItQAf5pewT4R4IT3VeXg let response = host_tcp(host, port, request)
+UtJWlmOAQha5mmbV_wT_Qg let size = response.length()
+L8w2_JsEHBl6te10QTWrkA let preview = response.clamped_view(start=0, end=64).to_owned()
+4cnwfaCzeBUUr8D_mJgmZg "moonbit-tcp(" + preview + ") size=" + size.to_string()
+j9puHgaNvpb1sY_XsgqlVw ```
+2vKW1atv_ty4X0VkNPPFBA `src/worker/tcp.js` apelează `connect()` din Cloudflare Workers pentru a stabili conexiunea și a citi/scrie datele de flux, cu limita de citire unică de `MAX_BYTES = 65536`, închizând socket-ul în `finally` la final:
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+9OcZHbxENITehy5bvhRtrQ import { connect } from "cloudflare:sockets";
+YmJnNYXUzw2ytU9Qeb7Gew const socket = connect({ hostname: host, port }, { secureTransport: "off" });
+4o0QiHoloUtC_B_SAO0f5g try {
+wqBEQLymiRqgoCFkJ93pPg await socket.opened;
+uORWT45VHFnUnD_qkt_3eQ const writer = socket.writable.getWriter();
+lRsuGQMuy4CCgyYV1WAo7Q await writer.write(encoder.encode(request));
+8uGz8EJ_NygfHaMbHfOl3Q const reader = socket.readable.getReader();
+1rYuDMxglhLzOH4xpykp1w } finally {
+PbeVf4uQCUKb73T4OczWtg socket.close();
+j9puHgaNvpb1sY_XsgqlVw ```
+_5fDMmxBusrGmKBt5xWOYw `src/worker/wasm.js` adaugă `try/catch` pentru `tcpExchange`; în caz de excepție de conexiune, returnează către MoonBit `"TCP_ERROR: <mesaj de eroare>"`.
+np03Q-MGWKSw_Hw9z3Em7Q Rulezarea locală necesită permisiunea ca `workerd` să acceseze bucla locală și rețeaua. `workerd.capnp` configurează serviciul `internet`:
+mZ1Q2klqLW1Owzdwgf87Cg ```capnp
+UlN6U0-HApgaFxpHo-f2cg ( name = "internet",
+QwtpopjawQ951I9P2wxK-g network = (
+2CA9dFGxv3MUXaBK4rGA5g allow = ["public", "private", "local"],
+j9puHgaNvpb1sY_XsgqlVw ```
+qV-O-BsTVsyFTIR8RmcXVg Fișierul asociat `lib/tcp-server.js` ascultă pe `127.0.0.1:19999`, scrie înapoi `"echo:" + payload` la primirea datelor și închide conexiunea. Sub `workerd` local independent, toate testele `/tcp` reușesc; contul de testare curent pe Cloudflare în producție execută `connect()` și primește `TCP_ERROR: proxy request failed`, astfel `./dist.js` omitte implicit validarea TCP în producție, se poate forța rularea prin `CF_TEST_TCP=1 ./dist.js`.
+531mxmFIoCZcLErFKjJKgA # Pasul 5: Optimizarea dimensiunii (`moon-wasm-opt`)
+YtXEdjbWMYa7A79Sz36UNw `lib/build.js` invocă `moon-wasm-opt` (Binaryen 125) inclus în lanțul de instrumente MoonBit pentru optimizare secundară după compilarea `release`:
+NYyrP3lZVUwWjL-QEKlAmQ | Etapă | Dimensiune |
+uZ967RSJjCE0PhQqdkFlZg | debug | `14.9 KB` |
+Y5VhSxJCnp9g13yhZ4ILIQ | release | `6.2 KB` |
+-uhifyu5cyzzjZQJloAieA | release + `moon-wasm-opt` | `4.0 KB` (scădere de 2,2 KB, reducere de 35,9%) |
+FAIAlgk0S5hz9f8FlomRKA | După comprimare Brotli | `1.8 KB` |
+rqpJW7tkEy8glWjjpLGweA Comanda folosită este următoarea:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+APUoAQqjdjpJ-cGJh6JEXQ moon build --target wasm-gc --release
+kCfLQjukc6gUQMG6FYE5yw moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
+Zq5HO8ATEbGRug3oQlEioA --enable-gc --enable-reference-types --enable-multivalue \
+f9RIkhGB_rtYXXqXch0WXg -O4 --converge --strip-debug --strip-producers --strip-target-features \
+sLEfC8IdXKiQX17TUh8pzw -o _build/mooncf.wasm
+j9puHgaNvpb1sY_XsgqlVw ```
+fzXUmoMCqde8YIFL3mYI-g Parametrii sunt grupați în trei categorii:
+buH2sWWjk-KeWsryJeY7Ew `--enable-gc --enable-reference-types --enable-multivalue`: activează suportul pentru WasmGC, tipuri de referință și valori multiple de retur.
+gSF2fD0KNeW6JkfSjjtLig `-O4 --converge`: optimizare la nivelul maxim, cu iterații până când dimensiunea nu se mai modifică.
+b8v7k4vD_cbboGYxuEQv5A `--strip-debug --strip-producers --strip-target-features`: elimină informațiile de depanare și segmentele de metadate non-runtime.
+x1mEtFJeBKdztFGpNpvapQ Două categorii de pas nu pot fi activate: `--gto` / `--remove-unused-types` / `--type-merging` necesită ipoteza `--closed-world` și ar strica modulele de bibliotecă cu `imports` de gazdă; `--minify-imports` ar rescrie numele importurilor, năruind convențiile de module și legături încorporate ale `workerd`.
+0z3kh6O4nLH3y_cwOkfdNw # Pasul 6: Rutare, testare și publicare
+I3MENHxRTdUZBqIEV8EO6A # Rutare HTTP
+GkjCIcb-TvO2outtfkXGPQ | Metoda | Calea | Descriere |
+aO5HD65P_QM3wYMTCyD5jA | `GET` | `/` | Informații despre runtime, exporturi wasm și suport JSPI |
+sQEtIyv70CE1S-pegByung | `GET` | `/hello?name=World` | Șirul este transmis către MoonBit, se adaugă un salut prin concatenare, apoi rezultatul este returnat |
+ueG6fw9flatPxrOdxK_t0w | `GET` | `/analyze?text=Hello%20世界%20👋` | Lungime UTF-16, număr de coduri, primul caracter, primele 3 caractere, rezultatul inversat |
+9dGOJFFIXGAqWOnwiakxow | `POST` | `/echo` | Șirul din corpul cererii este trimis și returnat (non-POST returnează `405`) |
+y55VUxikyDdA5QwFkxECcw | `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit apelează upstream `UPSTREAM.fetch` prin JSPI |
+tW9taSLwhKM2xMsDwyhYJA | `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit apelează `cloudflare:sockets` prin JSPI |
+sEsj9vuRJhlAzbIsJyvECQ | Alte | Alte căi | Returnează `404` `{ error: "not_found" }` |
+m_MrGuTpAJpyzs5l43xwxQ # Testare automată și publicare
+-e3AB2P9hCbGLlWs_eDMzQ `./test.js` completează succesiv trei etape de validare: compilare și verificare a reducerii dimensiunii, verificare statică a celor 5 exporturi `wasm:js-string` și a constantelor `wasm:js/string-constants`, pornire a `workerd` și a serviciului local TCP echo pentru rulare a tuturor cazurilor HTTP/JSPI/TCP din `lib/cases.js`.
+a6jRZsTt4qAlzORv1jayxQ Publicarea în producție este realizată de `./dist.js` și `lib/cloudflare.js` prin apelul direct la Cloudflare Workers REST API v4, fără necesitatea instalării `wrangler`. Înainte de publicare, exportează `CF_ID` și `CF_TOKEN` în `~/.config/token/cf.js` (sau calea specificată prin `CF_CONFIG`):
+ZRHfgaJFERb4JTH5vTB1Zg ```js
+2FHQ4xQLtWXqfXa1ePRONg export const CF_ID = "Cloudflare Account ID";
+KjxhZ0R35RnNgXLLwnNwPA export const CF_TOKEN = "Token API cu permisiuni de editare pentru Workers";
+j9puHgaNvpb1sY_XsgqlVw ```
+9eNCLV3QLJ0snzqMIfpBTw După rularea `./dist.js`, scriptul va recompila și optimiza `.wasm`, va încărca `mooncf-upstream` și `mooncf-app` și le va asocia cu `UPSTREAM`, va activa subdomeniile `workers.dev` pentru ambele, apoi va rula validarea `onlineCases` pe adresele online.
+weVLK3yrnaWgilJvwlM0wg # Comenzi frecvente
+VadaRs-VdzC3ZPPyiRn7Fg | Comandă | Descriere |
+asL91_fXIdWPokjTgoKFRQ | `bun install` | Instalează dependențele (inclusiv `workerd`) |
+mjV0FasCrfnH3OIvuvkWZg | `./build.js` | Construiește, optimizează și afișează dimensiunile `.wasm` și Brotli |
+Iz1_ELuyTc73_rDaHU_Acw | `./test.js` | Rulează testele de construcție, importuri statice și teste de integrare locală |
+r-uj2K9u8OMU-glL0tEx8Q | `./dev.js` | Pornește `workerd` local (`127.0.0.1:8787`) și serviciul TCP echo (`127.0.0.1:19999`) |
+FEvfV4Uxc1A8mZ4RNxTNNQ | `./dist.js` | Publică pe Cloudflare și rulează validarea online |
+JxMiRnl3C_jcYaWk5lQ5Hg | `CF_TEST_TCP=1 ./dist.js` | Publică și forțează rularea validării TCP online |
+cnHKOlDaQ8nhRecEJTQqJg # V. Planuri viitoare
+Fxe8W59L5o75wFUTA0eYNQ Proiectul actual a validat deja modul de colaborare între `wasm-gc`, JS String Builtins, JSPI și `cloudflare:sockets`. Planificăm extinderea acestor capacități în biblioteci independente de client pentru PostgreSQL și Redis:
+jfeXH_FHO6dToKz4C_QCzQ **Stratul de transfer al fluxului de byte (`mooncf/socket`)**: Transformă cererea actuală unică de text într-un pod de citire/scriere pe flux binar de byte (`Bytes` / `Uint8Array`) cu conexiune persistentă, suportând `secureTransport: "off" | "on" | "starttls"`, upgrade-ul prin `socket.startTls()` și gestionarea timeout-urilor.
+e7W626B4Cy6alAB66mniHQ **Client Redis (`mooncf/redis`)**: Implementează în MoonBit pur parsarea și codificarea în flux pentru RESP2 / RESP3, suportând `AUTH` / `HELLO`, comenzile frecvente KV/Hash/List/ZSet, Pipeline și `MULTI` / `EXEC`.
+sHQUKhdtDeHeg1Ah8oTxtw **Client PostgreSQL (`mooncf/pg`)**: Implementează în MoonBit pur protocolul Wire v3, inclusiv `SSLRequest`, `StartupMessage`, autentificarea Cleartext / MD5 / SCRAM-SHA-256, interogările parametrizate Simple/Extended Query, tranzacțiile și decodarea tipurilor frecvente.
+ykLYTspy865uYdn6tHVV0Q # VI. Resurse de referință
+SXkRG4Lkk-j-i_5-TFCuMw [Blogul oficial MoonBit: Despre suportul pentru JS String Builtins](https://www.moonbitlang.com/blog/js-string-builtins)
+HTr4-DattJt1KWPlHtkemQ [Documentația oficială MoonBit](https://docs.moonbitlang.com/en/latest/index.html)
+rdn7zlVSTCpFPcRvjguQYA [Depozitul propunerii WebAssembly GC](https://github.com/WebAssembly/gc)
+9XBZvgGlvIyqKEqh2bHysA [Propunerea WebAssembly JS String Builtins](https://github.com/WebAssembly/js-string-builtins)
+I7niAmxzmgq-atm_aZXFYQ [Propunerea WebAssembly JavaScript Promise Integration (JSPI)](https://github.com/WebAssembly/js-promise-integration)
+DcHP3UwJl-4Ns-CREL5PJg [Blogul oficial V8: Introducing the WebAssembly JSPI API](https://v8.dev/blog/jspi)
+_wbjqLS4omX8gkOYXfOYLA [Depozitul open-source Cloudflare workerd](https://github.com/cloudflare/workerd)
+vhl05MzZPZOuoo76j6LROg [Documentația Cloudflare Workers: TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
+jjwv0IG3jgLHHuNY3VhM6w [Documentația Cloudflare Workers: Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
+3in7goloSO7soSPgEbaZDg [Adresa demonstrației online mooncf](https://mooncf-app.5kk.workers.dev/)

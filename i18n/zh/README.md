@@ -593,6 +593,7 @@ let tx = @valkey.transaction(conn, [
 | `GET` | `/valkey-ping?...` | `HELLO 3` 握手后 `PING` |
 | `GET` | `/valkey-collections?...` | Hash/List/Set/ZSet/SCAN 演示 |
 | `GET` | `/valkey-pipeline?...` | Pipeline 与 MULTI/EXEC/DISCARD |
+| `GET` | `/db-version` | 返回线上 PostgreSQL `version()` 与 Valkey `INFO server` 版本信息；可分别访问 `/pg-version`、`/valkey-version` |
 | `GET` | `/cache?key=...&redis_host=...&redis_port=...&pg_host=...&pg_port=...&database=...&user=...&password=...` | Cache-Aside 演示，首次 `hit=false|source=pg`，二次 `hit=true|source=valkey` |
 
 ### 代码生成与测试
