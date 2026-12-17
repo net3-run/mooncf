@@ -1,0 +1,36 @@
+# workspace library modules and private configs are published separately
+cfcore/
+cfpg/
+cfvk/
+conf/
+conf.example/
+workerd.dev.capnp
+moon.work
+
+# build outputs and host-only tooling
+_build/
+node_modules/
+out/
+dist/
+*.tgz
+coverage/
+logs/
+*.log
+
+# docs, i18n, tests and local scripts
+i18n/
+issue/
+doc/
+skill/
+test/
+test.js
+dev.js
+build.js
+dist.js
+init.sh
+tool/
+lib/
+workerd.capnp
+README.mdt
+package.json
+bun.lock

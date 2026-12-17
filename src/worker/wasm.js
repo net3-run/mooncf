@@ -16,26 +16,29 @@ import {
   socketWrite,
 } from "./socket.js";
 
-let exports_cache;
+const suspending = (fn) => new WebAssembly.Suspending(fn),
+  promising = (fn) => WebAssembly.promising(fn);
+
+let exports_cache, meta_cache;
 
 const initExports = (env) => {
   const imports = {
       env: {
-        fetch: new WebAssembly.Suspending(async (path) => {
+        fetch: suspending(async (path) => {
           const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
           return await response.text();
         }),
-        socket_connect: new WebAssembly.Suspending(socketConnect),
-        socket_write: new WebAssembly.Suspending(socketWrite),
-        socket_read: new WebAssembly.Suspending(socketRead),
-        socket_start_tls: new WebAssembly.Suspending(socketStartTls),
+        socket_connect: suspending(socketConnect),
+        socket_write: suspending(socketWrite),
+        socket_read: suspending(socketRead),
+        socket_start_tls: suspending(socketStartTls),
         socket_close: socketClose,
         socket_set_timeout: socketSetTimeout,
         socket_error: socketError,
         crypto_random: cryptoRandom,
-        crypto_sha256: new WebAssembly.Suspending(cryptoSha256),
-        crypto_hmac_sha256: new WebAssembly.Suspending(cryptoHmacSha256),
-        crypto_pbkdf2_sha256: new WebAssembly.Suspending(cryptoPbkdf2Sha256),
+        crypto_sha256: suspending(cryptoSha256),
+        crypto_hmac_sha256: suspending(cryptoHmacSha256),
+        crypto_pbkdf2_sha256: suspending(cryptoPbkdf2Sha256),
         crypto_normalize: cryptoNormalize,
       },
     },
@@ -44,17 +47,20 @@ const initExports = (env) => {
   return {
     hello: wasm_exports.hello,
     analyze: wasm_exports.analyze,
-    fetchSummary: WebAssembly.promising(wasm_exports.fetch_summary),
-    tcpExchange: WebAssembly.promising(wasm_exports.tcp_exchange),
-    valkeyPing: WebAssembly.promising(wasm_exports.valkey_ping),
-    valkeyKvDemo: WebAssembly.promising(wasm_exports.valkey_kv_demo),
-    valkeyCollectionsDemo: WebAssembly.promising(wasm_exports.valkey_collections_demo),
-    valkeyPipelineDemo: WebAssembly.promising(wasm_exports.valkey_pipeline_demo),
-    pgDemo: WebAssembly.promising(wasm_exports.pg_demo),
-    cacheDemo: WebAssembly.promising(wasm_exports.cache_demo),
+    fetchSummary: promising(wasm_exports.fetch_summary),
+    tcpExchange: promising(wasm_exports.tcp_exchange),
+    valkeyPing: promising(wasm_exports.valkey_ping),
+    valkeyKvDemo: promising(wasm_exports.valkey_kv_demo),
+    valkeyCollectionsDemo: promising(wasm_exports.valkey_collections_demo),
+    valkeyPipelineDemo: promising(wasm_exports.valkey_pipeline_demo),
+    pgDemo: promising(wasm_exports.pg_demo),
+    cacheDemo: promising(wasm_exports.cache_demo),
   };
 };
 
-export const getExports = (env) => (exports_cache ??= initExports(env)),
-  WASM_IMPORTS = WebAssembly.Module.imports(WASM_MODULE),
-  WASM_EXPORTS = WebAssembly.Module.exports(WASM_MODULE);
+export const loadExports = (env) => (exports_cache ??= initExports(env)),
+  wasmMeta = () =>
+    (meta_cache ??= {
+      import_li: WebAssembly.Module.imports(WASM_MODULE),
+      export_li: WebAssembly.Module.exports(WASM_MODULE),
+    });

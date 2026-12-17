@@ -36,3 +36,8 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # MoonBit build output
 _build
 
+
+# private deploy configs and generated dev config
+/conf
+/conf/
+/workerd.dev.capnp

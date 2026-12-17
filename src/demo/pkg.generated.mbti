@@ -2,15 +2,15 @@
 package "3tieto/mooncf/src/demo"
 
 // Values
-pub fn cache_aside(String, Int32, String, Int32, String, String, String, Int32, String) -> String
+pub fn cache_aside(String, Int32, String, String, Int32, String, Int32, String, String, String, Int32, String) -> String
 
-pub fn collections(String, Int32, String) -> String
+pub fn collections(String, Int32, String, String, String, Int32) -> String
 
-pub fn kv(String, Int32, String) -> String
+pub fn kv(String, Int32, String, String, String, Int32) -> String
 
-pub fn ping(String, Int32, Int32) -> String
+pub fn ping(String, Int32, Int32, String, String, Int32) -> String
 
-pub fn pipeline(String, Int32, String) -> String
+pub fn pipeline(String, Int32, String, String, String, Int32) -> String
 
 pub fn query(String, Int32, String, String, String, Int32) -> String
 

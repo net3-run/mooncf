@@ -1,0 +1,6 @@
+export const PG_HOST = 'example.neon.tech'
+export const PG_PORT = '5432'
+export const PG_DB = 'neondb'
+export const PG_USER = 'neondb_owner'
+export const PG_PASS = 'replace-with-password'
+export const PG_TLS = 'direct'

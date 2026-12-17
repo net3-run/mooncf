@@ -7,7 +7,7 @@
 - **`cfvk`**（`3tieto/cfvk`）：Valkey / Redis 客户端，**仅支持 RESP3**，包含增量解码器、KV/集合命令、Pipeline 与 `MULTI`/`EXEC`。
 - **`mooncf`**（`3tieto/mooncf`）：演示 Worker（`/pg`、`/valkey`、`/cache`）与基线示例（JS String Builtins 零拷贝、JSPI 异步 `fetch`、`cloudflare:sockets` TCP）。
 
-完整演示 wasm 经 `moon-wasm-opt` 优化后约 136.8 KB（Brotli 48.4 KB）。
+完整演示 wasm 经 `moon-wasm-opt` 优化后约 137.4 KB（Brotli 48.7 KB）。
 
 ## 一、背景
 
@@ -45,15 +45,15 @@ flowchart TD
         WasmJS["src/worker/wasm.js — JSPI 包装 (promising / Suspending)"]
         Wasm["mooncf.wasm — MoonBit wasm-gc (4.0 KB)"]
         Upstream["src/worker/upstream.js — UPSTREAM Service Binding"]
-        TcpJS["src/worker/tcp.js — cloudflare:sockets"]
+        SocketJS["src/worker/socket.js — cloudflare:sockets"]
 
         Index -->|"调用导出函数"| WasmJS
         WasmJS <-->|"零拷贝 String (JS String Builtins)"| Wasm
         Wasm -.->|"env.fetch (JSPI 挂起/恢复)"| Upstream
-        Wasm -.->|"env.tcp (JSPI 挂起/恢复)"| TcpJS
+        Wasm -.->|"env.socket_* (JSPI 挂起/恢复)"| SocketJS
     end
 
-    TcpJS -->|"connect() 出站 TCP"| TcpSrv["TCP 服务 (127.0.0.1:19999 / 公网)"]
+    SocketJS -->|"connect() 出站 TCP"| TcpSrv["TCP / PG / Valkey 服务"]
 ```
 
 `index.js` 负责接收请求与分发路由，`wasm.js` 负责实例化 `.wasm` 并用 JSPI 桥接异步能力，字符串加工和结果拼装运行在 `_build/mooncf.wasm` 中。
@@ -84,7 +84,7 @@ flowchart TD
 - `src/worker/socket.js`：`cloudflare:sockets` `connect()` / `startTls()` / 读写 / 超时桥
 - `src/worker/crypto.js`：WebCrypto SHA-256 / HMAC / PBKDF2 / 随机数 / SASLprep 桥
 - `src/worker/bytes.js`：二进制字符串与 `Uint8Array` 互转
-- `src/worker/tcp.js`、`src/worker/upstream.js`：基线 TCP 与上游 fetch 演示
+- `src/worker/upstream.js`：上游 fetch 延迟演示
 
 **配置与脚本**
 
@@ -238,9 +238,10 @@ compatibilityFlags = ["wasm_esm_integration_builtins"],
 
 ```text
 env.fetch
-env.tcp
-wasm:js-string: length, charCodeAt, concat, fromCodePoint, fromCharCodeArray
-wasm:js/string-constants: 18 个字符串常量 global
+env.socket_* (socket_connect, socket_write, socket_read, socket_start_tls, socket_close, socket_set_timeout, socket_error)
+env.crypto_* (crypto_random, crypto_sha256, crypto_hmac_sha256, crypto_pbkdf2_sha256, crypto_normalize)
+wasm:js-string: length, charCodeAt, equals, concat, fromCodePoint, fromCharCodeArray
+wasm:js/string-constants: 字符串常量 global
 ```
 
 而在 `workerd` 运行时访问 `GET /`，`WebAssembly.Module.imports()` 只会返回 `env`，因为 builtins 和字符串常量已由 embedder 直接提供。
@@ -267,42 +268,56 @@ pub fn summarize(path : String) -> String {
 接着在 `src/worker/wasm.js` 两侧做好 JSPI 包装：异步导入用 `WebAssembly.Suspending` 包装，异步入口用 `WebAssembly.promising` 导出为返回 `Promise` 的函数：
 
 ```js
-const imports = {
-  env: {
-    fetch: new WebAssembly.Suspending(async (path) => {
-      const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
-      return await response.text();
-    }),
-    tcp: new WebAssembly.Suspending(async (host, port, request) => {
-      try {
-        return await tcpExchange(host, port, request);
-      } catch (error) {
-        return "TCP_ERROR: " + String(error?.message ?? error);
-      }
-    }),
-  },
-};
-const instance = new WebAssembly.Instance(wasmModule, imports);
-const ex = instance.exports;
-return {
-  hello: ex.hello,
-  analyze: ex.analyze,
-  fetchSummary: WebAssembly.promising(ex.fetch_summary),
-  tcpExchange: WebAssembly.promising(ex.tcp_exchange),
+const suspending = (fn) => new WebAssembly.Suspending(fn),
+  promising = (fn) => WebAssembly.promising(fn);
+
+const initExports = (env) => {
+  const imports = {
+      env: {
+        fetch: suspending(async (path) => {
+          const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
+          return await response.text();
+        }),
+        socket_connect: suspending(socketConnect),
+        socket_write: suspending(socketWrite),
+        socket_read: suspending(socketRead),
+        socket_start_tls: suspending(socketStartTls),
+        socket_close: socketClose,
+        socket_set_timeout: socketSetTimeout,
+        socket_error: socketError,
+        crypto_random: cryptoRandom,
+        crypto_sha256: suspending(cryptoSha256),
+        crypto_hmac_sha256: suspending(cryptoHmacSha256),
+        crypto_pbkdf2_sha256: suspending(cryptoPbkdf2Sha256),
+        crypto_normalize: cryptoNormalize,
+      },
+    },
+    instance = new WebAssembly.Instance(WASM_MODULE, imports),
+    wasm_exports = instance.exports;
+  return {
+    hello: wasm_exports.hello,
+    analyze: wasm_exports.analyze,
+    fetchSummary: promising(wasm_exports.fetch_summary),
+    tcpExchange: promising(wasm_exports.tcp_exchange),
+  };
 };
 ```
 
 为了验证挂起与恢复过程，`src/worker/upstream.js` 使用 `await scheduler.wait(ms)` 构造真实的异步延迟：
 
 ```js
+const STATUS_NOT_FOUND = 404,
+  DEFAULT_DELAY_MS = 200,
+  DEFAULT_TEXT = "upstream ok";
+
 export default {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname !== "/delay") {
-      return Response.json({ error: "not_found" }, { status: 404 });
+      return Response.json({ error: "not_found" }, { status: STATUS_NOT_FOUND });
     }
-    const ms = Number(url.searchParams.get("ms") ?? 200);
-    const body = url.searchParams.get("text") ?? "upstream ok";
+    const ms = Number(url.searchParams.get("ms") ?? DEFAULT_DELAY_MS),
+      body = url.searchParams.get("text") ?? DEFAULT_TEXT;
     await scheduler.wait(ms);
     return new Response(body, {
       headers: { "content-type": "text/plain; charset=utf-8" },
@@ -315,39 +330,54 @@ export default {
 
 ### 第 4 步：原生 TCP（`cloudflare:sockets`）
 
-出站 TCP 复用同一套 JSPI 机制。`src/tcp/tcp.mbt` 声明 `host_tcp` 导入，并截取前 64 个字符返回摘要：
+出站 TCP 复用同一套 JSPI 机制。`src/tcp/tcp.mbt` 通过共享的 `socket` 模块建连并读写 UTF-8 字节流，最后截取前 64 个字符返回摘要：
 
 ```moonbit
 ///|
-fn host_tcp(host : String, port : Int32, request : String) -> String = "env" "tcp"
-
-///|
 pub fn exchange(host : String, port : Int32, request : String) -> String {
-  let response = host_tcp(host, port, request)
-  let size = response.length()
-  let preview = response.clamped_view(start=0, end=64).to_owned()
-  "moonbit-tcp(" + preview + ") size=" + size.to_string()
+  let transport = @socket.connect(host, port) catch {
+    @socket.SocketError(msg) => return "TCP_ERROR: " + msg
+  }
+  defer transport.close()
+  ...
 }
 ```
 
-`src/worker/tcp.js` 调用 Cloudflare Workers 的 `connect()` 建立连接并读写流数据，单次读取上限为 `MAX_BYTES = 65536`，结束时在 `finally` 中关闭 socket：
+`src/worker/socket.js` 调用 Cloudflare Workers 的 `connect()` 建立长连接（支持 `"off"` / `"on"` / `"starttls"` 与 `socket.startTls()` 升级），读写串行化并记录错误信息：
 
 ```js
 import { connect } from "cloudflare:sockets";
+import { bytesToChars, charsToBytes } from "./bytes.js";
 
-const socket = connect({ hostname: host, port }, { secureTransport: "off" });
-try {
-  await socket.opened;
-  const writer = socket.writable.getWriter();
-  await writer.write(encoder.encode(request));
-  const reader = socket.readable.getReader();
-  ...
-} finally {
-  socket.close();
-}
+const TLS_OFF = 0,
+  TLS_MODE_LI = ["off", "on", "starttls"];
+
+export const socketConnect = async (host, port, mode, timeout_ms) => {
+    const handle = { host, port, mode, timeout_ms: Number(timeout_ms) || 0, error: "", closed: false },
+      secure_transport = TLS_MODE_LI[mode] ?? TLS_MODE_LI[TLS_OFF];
+    try {
+      handle.socket = connect({ hostname: host, port }, { secureTransport: secure_transport });
+      await withTimeout(handle.socket.opened, handle.timeout_ms, "connect");
+    } catch (error) {
+      return failError(handle, error);
+    }
+    return handle;
+  },
+  socketStartTls = async (handle) => {
+    if (handle.closed) return failCode(handle, new Error("socket closed"));
+    try {
+      resetStreams(handle);
+      handle.socket = handle.socket.startTls();
+      await withTimeout(handle.socket.opened, handle.timeout_ms, "startTls");
+      handle.error = "";
+      return OK;
+    } catch (error) {
+      return failCode(handle, error);
+    }
+  };
 ```
 
-`src/worker/wasm.js` 对 `tcpExchange` 加了 `try/catch`，遇到连接异常会向 MoonBit 返回 `"TCP_ERROR: <错误信息>"`。
+所有连接错误都写入 `handle.error`，MoonBit 侧在读写失败或返回 `-1` / `""` 时通过 `socket_error` 取出错误信息并转为 `SocketError`。
 
 本地运行需要允许 `workerd` 访问本地回环与网络。`workerd.capnp` 配置了 `internet` 服务：
 
@@ -411,9 +441,29 @@ moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
 
 线上部署由 `./dist.js` 与 `lib/cloudflare.js` 直接调用 Cloudflare Workers REST API v4 完成，不需要安装 `wrangler`。部署前在 `~/.config/token/cf.js`（或通过 `CF_CONFIG` 指定路径）导出 `CF_ID` 与 `CF_TOKEN`：
 
+### 部署配置（`conf/`、`./init.sh`、`./dist.js`）
+
+- 私有配置放在 `conf/`（已被 `.gitignore` 忽略），存储在私有仓库 `git@atomgit.com:net3/mooncf.conf.git`。
+- `./init.sh` 首次克隆 `<origin>.conf.git`（可用 `MOONCF_CONF_URL` 覆盖）到 `conf/`，后续执行 pull 更新。
+- `conf/` 与 `conf.example/` 结构一致，分为 `cf/`（线上）与 `dev/`（本地）。配置文件使用扁平环境变量与 `export const` 格式：
+
 ```js
-export const CF_ID = "Cloudflare Account ID";
-export const CF_TOKEN = "具有 Workers 编辑权限的 API Token";
+// conf/cf/PG.js
+export const PG_HOST = 'example.neon.tech'
+export const PG_PORT = '5432'
+export const PG_DB = 'neondb'
+export const PG_USER = 'neondb_owner'
+export const PG_PASS = 'replace-with-password'
+export const PG_TLS = 'direct' // off | starttls | on/direct
+```
+
+- `CF.js` 导出 `CF_NAME = 'mooncf-app'`；`VALKEY.js` 导出 `VALKEY_HOST/PORT/USER/PASS/TLS`。`conf.example/` 提供同名占位文件。
+- `./dev.js` 读取 `conf/dev`，注入生成的 `workerd.dev.capnp` 环境变量后启动本地 `workerd`。
+- `./dist.js` 为一键部署脚本：构建 wasm、读取 `conf/cf`、上传 `mooncf-app` 与 `mooncf-upstream` 并写入环境变量绑定（`*_PASS` 使用 `secret_text`）、开启 workers.dev，并运行线上测试；配置了 `PG_HOST`/`VALKEY_HOST` 时还会执行 `online-pg`、`online-valkey`、`online-cache`（`CF_TEST_DATA=0` 可跳过数据测试）。
+
+```js
+export const CF_ID = "Cloudflare Account ID",
+  CF_TOKEN = "具有 Workers 编辑权限的 API Token";
 ```
 
 执行 `./dist.js` 后，脚本会重新编译优化 `.wasm`，上传 `mooncf-upstream` 与 `mooncf-app` 并绑定 `UPSTREAM`、开启两者的 `workers.dev` 子域名，然后对线上地址执行 `onlineCases` 校验。
@@ -457,6 +507,7 @@ import {
 - `cfpg`：https://mooncakes.io/docs/3tieto/cfpg
 - `cfvk`：https://mooncakes.io/docs/3tieto/cfvk
 - `cfcore`：https://mooncakes.io/docs/3tieto/cfcore
+- 演示模块 `mooncf`（0.2.0）：https://mooncakes.io/docs/3tieto/mooncf
 - 演示 Worker：https://mooncf-app.5kk.workers.dev
 
 | 模块 / 包 | 职责 |
@@ -564,7 +615,7 @@ docker run -d --name mooncf-pg -p 127.0.0.1:25432:5432 \
   -e POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256' postgres:19
 ```
 
-当前完整演示 wasm 经 `moon-wasm-opt` 优化后约 136.8 KB（Brotli 48.4 KB），包含 PostgreSQL、SCRAM、MD5、RESP3、Valkey 命令与全部演示路由。
+当前完整演示 wasm 经 `moon-wasm-opt` 优化后约 137.4 KB（Brotli 48.7 KB），包含 PostgreSQL、SCRAM、MD5、RESP3、Valkey 命令与全部演示路由。
 
 本地回环实测（2026-12-17，workerd 2026-12-16、Redis 8.10.2、PostgreSQL 19.0，取 5 次中位数附近）：
 

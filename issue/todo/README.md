@@ -28,4 +28,5 @@
 | 22 | [抽离公共底层模块 cfcore](../done/22-cfcore.md) | 已完成 |
 | 23 | [拆分独立 cfpg 与 cfvk 模块](../done/23-split-cfpg-cfvk.md) | 已完成 |
 | 24 | [优化项目描述与文档目录](../done/24-description-docs.md) | 已完成 |
-| 25 | [发布 cfcore / cfpg / cfvk 与 mooncf 0.2.0](25-publish-workspace.md) | 待办 |
+| 25 | [发布 cfcore / cfpg / cfvk 与 mooncf 0.2.0](../done/25-publish-workspace.md) | 已完成 |
+| 26 | [conf 环境变量配置、init.sh 与一键部署线上测试](../done/26-conf-deploy.md) | 已完成 |

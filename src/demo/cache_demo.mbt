@@ -5,6 +5,9 @@
 pub fn cache_aside(
   redis_host : String,
   redis_port : Int32,
+  redis_username : String,
+  redis_password : String,
+  redis_tls_mode : Int32,
   pg_host : String,
   pg_port : Int32,
   database : String,
@@ -21,7 +24,23 @@ pub fn cache_aside(
     } else {
       @socket.TlsMode::Off
     }
-    let redis = @valkey.connect(redis_host, port=redis_port, timeout_ms=3000) catch {
+    let redis_mode = if redis_tls_mode == 1 {
+      @socket.TlsMode::StartTls
+    } else if redis_tls_mode == 2 {
+      @socket.TlsMode::On
+    } else {
+      @socket.TlsMode::Off
+    }
+    let redis_user = if redis_username == "" { None } else { Some(redis_username) }
+    let redis_pass = if redis_password == "" { None } else { Some(redis_password) }
+    let redis = @valkey.connect(
+      redis_host,
+      port=redis_port,
+      username=redis_user,
+      password=redis_pass,
+      tls=redis_mode,
+      timeout_ms=3000,
+    ) catch {
       @valkey.ValkeyError(msg) => return "CACHE_ERROR: valkey connect: " + msg
     }
     defer redis.close()

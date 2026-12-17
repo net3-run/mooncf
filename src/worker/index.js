@@ -1,140 +1,182 @@
-import { WASM_EXPORTS, WASM_IMPORTS, getExports } from "./wasm.js";
+import { loadExports, wasmMeta } from "./wasm.js";
 
-const json = (data, status = 200) => Response.json(data, { status }),
-  text = (body, status = 200) =>
+const STATUS_OK = 200,
+  STATUS_NOT_FOUND = 404,
+  STATUS_METHOD_NOT_ALLOWED = 405,
+  STATUS_SERVER_ERROR = 500,
+  DEFAULT_HOST = "127.0.0.1",
+  DEFAULT_VALKEY_PORT = 6379,
+  DEFAULT_PG_PORT = 5432,
+  DEFAULT_TCP_PORT = 19999,
+  DEFAULT_FETCH_MS = 250,
+  DEFAULT_TIMEOUT_MS = 3000,
+  TLS_OFF = 0,
+  TLS_STARTTLS = 1,
+  TLS_ON = 2,
+  json = (data, status = STATUS_OK) => Response.json(data, { status }),
+  text = (body, status = STATUS_OK) =>
     new Response(body, {
       status,
       headers: { "content-type": "text/plain; charset=utf-8" },
+    }),
+  envText = (env, name, fallback = "") => {
+    const value = env?.[name];
+    return value === undefined || value === null || value === "" ? fallback : String(value);
+  },
+  parseTlsMode = (value, fallback = TLS_OFF) => {
+    if (value === undefined || value === null || value === "") return fallback;
+    const mode = String(value).trim().toLowerCase();
+    if (mode === "on" || mode === "direct" || mode === "true" || mode === "2") return TLS_ON;
+    if (mode === "starttls" || mode === "1") return TLS_STARTTLS;
+    return TLS_OFF;
+  },
+  paramStr = (params, name, fallback) => params.get(name) ?? fallback,
+  paramInt = (params, name, fallback) => Number(params.get(name) ?? fallback),
+  paramTls = (params, name, fallback) =>
+    params.has(name) ? parseTlsMode(params.get(name), fallback) : fallback,
+  valkeyParams = (params, env, host_key = "host", port_key = "port") => ({
+    host: paramStr(params, host_key, envText(env, "VALKEY_HOST", DEFAULT_HOST)),
+    port: paramInt(params, port_key, envText(env, "VALKEY_PORT", DEFAULT_VALKEY_PORT)),
+    username: paramStr(params, "username", envText(env, "VALKEY_USER", "")),
+    password: paramStr(params, "password", envText(env, "VALKEY_PASS", "")),
+    tls_mode: paramTls(params, "tls", parseTlsMode(env?.VALKEY_TLS, TLS_OFF)),
+  }),
+  pgParams = (params, env, host_key = "host", port_key = "port") => ({
+    host: paramStr(params, host_key, envText(env, "PG_HOST", DEFAULT_HOST)),
+    port: paramInt(params, port_key, envText(env, "PG_PORT", DEFAULT_PG_PORT)),
+    database: paramStr(params, "database", envText(env, "PG_DB", "demo")),
+    user: paramStr(params, "user", envText(env, "PG_USER", "demo")),
+    password: paramStr(params, "password", envText(env, "PG_PASS", "local-secret")),
+    tls_mode: paramTls(params, "tls", parseTlsMode(env?.PG_TLS, TLS_OFF)),
+  }),
+  timed = async (fn) => {
+    const started = performance.now(),
+      output = await fn();
+    return { output, elapsed_ms: Math.round(performance.now() - started) };
+  },
+  valkeyRun = async (params, env, fn, default_key) => {
+    const vk = valkeyParams(params, env),
+      key = paramStr(params, "key", default_key),
+      { output, elapsed_ms } = await timed(() =>
+        fn(vk.host, vk.port, key, vk.username, vk.password, vk.tls_mode),
+      );
+    return json({
+      host: vk.host,
+      port: vk.port,
+      tls_mode: vk.tls_mode,
+      key,
+      output,
+      elapsed_ms,
     });
-
-const timed = async (fn) => {
-  const started = performance.now(),
-    output = await fn();
-  return { output, elapsed_ms: Math.round(performance.now() - started) };
-};
+  };
 
 const route = async (request, env, url) => {
-  const ex = getExports(env);
+  const ex = loadExports(env),
+    params = url.searchParams;
   switch (url.pathname) {
-    case "/":
+    case "/": {
+      const { import_li, export_li } = wasmMeta();
       return json({
         ok: true,
         runtime: "workerd",
         module_backend: "moonbit-wasm-gc",
-        wasm_import_modules: [...new Set(WASM_IMPORTS.map((item) => item.module))],
-        wasm_exports: WASM_EXPORTS.map((item) => item.name),
+        wasm_import_modules: [...new Set(import_li.map((item) => item.module))],
+        wasm_exports: export_li.map((item) => item.name),
         string_constant_namespace: "wasm:js/string-constants",
         jspi:
           typeof WebAssembly.Suspending === "function" &&
           typeof WebAssembly.promising === "function",
       });
+    }
     case "/hello": {
-      const name = url.searchParams.get("name") ?? "World";
+      const name = paramStr(params, "name", "World");
       return json({ input: name, output: ex.hello(name) });
     }
     case "/analyze": {
-      const input = url.searchParams.get("text") ?? "Hello 世界 👋";
+      const input = paramStr(params, "text", "Hello 世界 👋");
       return json({ input, output: ex.analyze(input) });
     }
     case "/echo": {
       if (request.method !== "POST") {
-        return json({ error: "method_not_allowed" }, 405);
+        return json({ error: "method_not_allowed" }, STATUS_METHOD_NOT_ALLOWED);
       }
-      const body = await request.text();
-      return text(ex.hello(body));
+      return text(ex.hello(await request.text()));
     }
     case "/fetch": {
-      const target =
-        url.searchParams.get("path") ??
-        "/delay?ms=250&text=" + encodeURIComponent("upstream 异步响应 ✅");
-      const { output, elapsed_ms } = await timed(() => ex.fetchSummary(target));
+      const target = paramStr(
+          params,
+          "path",
+          "/delay?ms=" + DEFAULT_FETCH_MS + "&text=" + encodeURIComponent("upstream 异步响应 ✅"),
+        ),
+        { output, elapsed_ms } = await timed(() => ex.fetchSummary(target));
       return json({ target, output, elapsed_ms });
     }
     case "/tcp": {
-      const host = url.searchParams.get("host") ?? "127.0.0.1",
-        port = Number(url.searchParams.get("port") ?? 19999),
-        message = url.searchParams.get("message") ?? "hello tcp";
-      const { output, elapsed_ms } = await timed(() => ex.tcpExchange(host, port, message));
+      const host = paramStr(params, "host", DEFAULT_HOST),
+        port = paramInt(params, "port", DEFAULT_TCP_PORT),
+        message = paramStr(params, "message", "hello tcp"),
+        { output, elapsed_ms } = await timed(() => ex.tcpExchange(host, port, message));
       return json({ host, port, message, output, elapsed_ms });
     }
     case "/valkey-ping": {
-      const host = url.searchParams.get("host") ?? "127.0.0.1",
-        port = Number(url.searchParams.get("port") ?? 6379),
-        timeout_ms = Number(url.searchParams.get("timeout_ms") ?? 3000);
-      const { output, elapsed_ms } = await timed(() => ex.valkeyPing(host, port, timeout_ms));
-      return json({ host, port, output, elapsed_ms });
+      const vk = valkeyParams(params, env),
+        timeout_ms = paramInt(params, "timeout_ms", DEFAULT_TIMEOUT_MS),
+        { output, elapsed_ms } = await timed(() =>
+          ex.valkeyPing(vk.host, vk.port, timeout_ms, vk.username, vk.password, vk.tls_mode),
+        );
+      return json({
+        host: vk.host,
+        port: vk.port,
+        tls_mode: vk.tls_mode,
+        output,
+        elapsed_ms,
+      });
     }
-    case "/valkey-kv": {
-      const host = url.searchParams.get("host") ?? "127.0.0.1",
-        port = Number(url.searchParams.get("port") ?? 6379),
-        key = url.searchParams.get("key") ?? "mooncf:demo";
-      const { output, elapsed_ms } = await timed(() => ex.valkeyKvDemo(host, port, key));
-      return json({ host, port, key, output, elapsed_ms });
-    }
-    case "/valkey-collections": {
-      const host = url.searchParams.get("host") ?? "127.0.0.1",
-        port = Number(url.searchParams.get("port") ?? 6379),
-        key = url.searchParams.get("key") ?? "mooncf:coll";
-      const { output, elapsed_ms } = await timed(() =>
-        ex.valkeyCollectionsDemo(host, port, key),
-      );
-      return json({ host, port, key, output, elapsed_ms });
-    }
-    case "/valkey-pipeline": {
-      const host = url.searchParams.get("host") ?? "127.0.0.1",
-        port = Number(url.searchParams.get("port") ?? 6379),
-        key = url.searchParams.get("key") ?? "mooncf:pipe";
-      const { output, elapsed_ms } = await timed(() =>
-        ex.valkeyPipelineDemo(host, port, key),
-      );
-      return json({ host, port, key, output, elapsed_ms });
-    }
+    case "/valkey":
+    case "/valkey-kv":
+      return await valkeyRun(params, env, ex.valkeyKvDemo, "mooncf:demo");
+    case "/valkey-collections":
+      return await valkeyRun(params, env, ex.valkeyCollectionsDemo, "mooncf:coll");
+    case "/valkey-pipeline":
+      return await valkeyRun(params, env, ex.valkeyPipelineDemo, "mooncf:pipe");
     case "/pg": {
-      const host = url.searchParams.get("host") ?? "127.0.0.1",
-        port = Number(url.searchParams.get("port") ?? 5432),
-        database = url.searchParams.get("database") ?? "demo",
-        user = url.searchParams.get("user") ?? "demo",
-        password = url.searchParams.get("password") ?? "local-secret",
-        tls_mode = Number(url.searchParams.get("tls") ?? 0);
-      const { output, elapsed_ms } = await timed(() =>
-        ex.pgDemo(host, port, database, user, password, tls_mode),
-      );
-      return json({ host, port, database, tls_mode, output, elapsed_ms });
-    }
-    case "/valkey": {
-      const host = url.searchParams.get("host") ?? "127.0.0.1",
-        port = Number(url.searchParams.get("port") ?? 6379),
-        key = url.searchParams.get("key") ?? "mooncf:demo";
-      const { output, elapsed_ms } = await timed(() => ex.valkeyKvDemo(host, port, key));
-      return json({ host, port, key, output, elapsed_ms });
+      const pg = pgParams(params, env),
+        { output, elapsed_ms } = await timed(() =>
+          ex.pgDemo(pg.host, pg.port, pg.database, pg.user, pg.password, pg.tls_mode),
+        );
+      return json({
+        host: pg.host,
+        port: pg.port,
+        database: pg.database,
+        tls_mode: pg.tls_mode,
+        output,
+        elapsed_ms,
+      });
     }
     case "/cache": {
-      const redis_host = url.searchParams.get("redis_host") ?? url.searchParams.get("host") ?? "127.0.0.1",
-        redis_port = Number(url.searchParams.get("redis_port") ?? url.searchParams.get("port") ?? 6379),
-        pg_host = url.searchParams.get("pg_host") ?? "127.0.0.1",
-        pg_port = Number(url.searchParams.get("pg_port") ?? 5432),
-        database = url.searchParams.get("database") ?? "demo",
-        user = url.searchParams.get("user") ?? "demo",
-        password = url.searchParams.get("password") ?? "local-secret",
-        tls_mode = Number(url.searchParams.get("tls") ?? 0),
-        key = url.searchParams.get("key") ?? "mooncf:cache";
-      const { output, elapsed_ms } = await timed(() =>
-        ex.cacheDemo(
-          redis_host,
-          redis_port,
-          pg_host,
-          pg_port,
-          database,
-          user,
-          password,
-          tls_mode,
-          key,
-        ),
-      );
+      const vk = valkeyParams(params, env, "redis_host", "redis_port"),
+        pg = pgParams(params, env, "pg_host", "pg_port"),
+        key = paramStr(params, "key", "mooncf:cache"),
+        { output, elapsed_ms } = await timed(() =>
+          ex.cacheDemo(
+            vk.host,
+            vk.port,
+            vk.username,
+            vk.password,
+            vk.tls_mode,
+            pg.host,
+            pg.port,
+            pg.database,
+            pg.user,
+            pg.password,
+            pg.tls_mode,
+            key,
+          ),
+        );
       return json({ key, output, elapsed_ms });
     }
     default:
-      return json({ error: "not_found", path: url.pathname }, 404);
+      return json({ error: "not_found", path: url.pathname }, STATUS_NOT_FOUND);
   }
 };
 
@@ -144,7 +186,7 @@ export default {
     try {
       return await route(request, env, url);
     } catch (error) {
-      return json({ error: String(error?.stack ?? error) }, 500);
+      return json({ error: String(error?.stack ?? error) }, STATUS_SERVER_ERROR);
     }
   },
 };

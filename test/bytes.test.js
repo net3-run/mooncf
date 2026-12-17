@@ -1,22 +1,27 @@
-import { test, expect } from "bun:test";
+import { expect, test } from "bun:test";
 import { bytesToChars, charsToBytes, concatBytes } from "../src/worker/bytes.js";
 
+const BYTE_COUNT = 256,
+  LONG_LEN = 200000,
+  STRIDE = 31,
+  BYTE_MASK = 0xff;
+
 test("binary string roundtrip preserves all byte values", () => {
-  const input = new Uint8Array(256);
-  for (let i = 0; i < 256; ++i) input[i] = i;
+  const input = new Uint8Array(BYTE_COUNT);
+  for (let i = 0; i < BYTE_COUNT; ++i) input[i] = i;
   const chars = bytesToChars(input);
-  expect(chars.length).toBe(256);
+  expect(chars.length).toBe(BYTE_COUNT);
   expect(Array.from(charsToBytes(chars))).toEqual(Array.from(input));
 });
 
 test("binary string handles long payloads across chunks", () => {
-  const input = new Uint8Array(200000);
-  for (let i = 0; i < input.length; ++i) input[i] = (i * 31) & 0xff;
-  const chars = bytesToChars(input);
-  const output = charsToBytes(chars);
+  const input = new Uint8Array(LONG_LEN);
+  for (let i = 0; i < input.length; ++i) input[i] = (i * STRIDE) & BYTE_MASK;
+  const chars = bytesToChars(input),
+    output = charsToBytes(chars);
   expect(output.length).toBe(input.length);
   expect(output[0]).toBe(input[0]);
-  expect(output[199999]).toBe(input[199999]);
+  expect(output[LONG_LEN - 1]).toBe(input[LONG_LEN - 1]);
 });
 
 test("empty and utf8 bytes roundtrip", () => {

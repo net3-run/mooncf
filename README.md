@@ -11,7 +11,7 @@ A MoonBit `wasm-gc` toolkit and demo Worker for Cloudflare Workers / `workerd`. 
 - **`cfvk`** (`3tieto/cfvk`): Valkey / Redis client speaking **RESP3 only**, with incremental decoder, KV/collection commands, pipeline, and `MULTI`/`EXEC`.
 - **`mooncf`** (`3tieto/mooncf`): demo Worker (`/pg`, `/valkey`, `/cache`) and baseline examples (zero-copy JS String Builtins, JSPI `fetch`, `cloudflare:sockets` TCP).
 
-The full demo wasm is about 136.8 KB after `moon-wasm-opt` (Brotli 48.4 KB).
+The full demo wasm is about 137.4 KB after `moon-wasm-opt` (Brotli 48.7 KB).
 
 - [1. Background](#1-background)
 - [2. Objectives](#2-objectives)
@@ -481,6 +481,7 @@ import {
 - `cfpg`: https://mooncakes.io/docs/3tieto/cfpg
 - `cfvk`: https://mooncakes.io/docs/3tieto/cfvk
 - `cfcore`: https://mooncakes.io/docs/3tieto/cfcore
+- Demo module `mooncf` (0.2.0): https://mooncakes.io/docs/3tieto/mooncf
 - Demo Worker: https://mooncf-app.5kk.workers.dev
 
 | Module / package | Responsibility |
@@ -570,7 +571,7 @@ bun tool/gen_valkey.mjs --check    # verify generated files are up to date
 
 `./test.js` now runs build, wasm static import checks, 46 MoonBit unit tests, the byte bridge test, generated-file drift checks, baseline workerd route tests, and integration tests against local Valkey / PostgreSQL when reachable (explicitly marked skipped when services are not running). Integration settings: `VALKEY_HOST`, `VALKEY_PORT` (default `127.0.0.1:22100`), `PG_HOST`, `PG_PORT` (default `127.0.0.1:25432`), `PG_DATABASE`, `PG_USER`, `PG_PASSWORD`.
 
-Current full demo wasm is about 136.8 KB after `moon-wasm-opt` (Brotli 48.4 KB), including PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and all demo routes.
+Current full demo wasm is about 137.4 KB after `moon-wasm-opt` (Brotli 48.7 KB), including PostgreSQL, SCRAM, MD5, RESP3, Valkey commands, and all demo routes.
 
 Local loopback measurements (2026-12-17, workerd 2026-12-16, Redis 8.10.2, PostgreSQL 19.0, 5 runs):
 
@@ -583,6 +584,26 @@ Local loopback measurements (2026-12-17, workerd 2026-12-16, Redis 8.10.2, Postg
 These numbers are only for local regression comparison; real latency depends on network distance and TLS handshake cost.
 
 Online deployment uploads `index.js`, `wasm.js`, `bytes.js`, `socket.js`, `crypto.js`, and `mooncf.wasm` through `./dist.js` with the `wasm_esm_integration_builtins` compatibility flag; `/pg`, `/valkey`, and `/cache` accept connection parameters as query parameters.
+
+### Deployment Configuration (`conf/`, `./init.sh`, `./dist.js`)
+
+- Private configs live in `conf/` and are ignored by git; they are stored in the private repository `git@atomgit.com:net3/mooncf.conf.git`.
+- `./init.sh` clones `conf/` from `<origin>.conf.git` (or `MOONCF_CONF_URL`) on first run and pulls it on later runs.
+- `conf/` has the same `cf/` and `dev/` structure as `conf.example/`. Every config file exports flat Worker env variables with `export const`:
+
+```js
+// conf/cf/PG.js
+export const PG_HOST = 'example.neon.tech'
+export const PG_PORT = '5432'
+export const PG_DB = 'neondb'
+export const PG_USER = 'neondb_owner'
+export const PG_PASS = 'replace-with-password'
+export const PG_TLS = 'direct' // off | starttls | on/direct
+```
+
+- `CF.js` exports `CF_NAME = 'mooncf-app'`; `VALKEY.js` exports `VALKEY_HOST/PORT/USER/PASS/TLS`. `conf.example/` mirrors `cf/` and `dev/` with placeholders.
+- `./dev.js` loads `conf/dev` into generated `workerd.dev.capnp` env bindings and starts local `workerd`.
+- `./dist.js` is the one-click deploy script: builds the wasm, loads `conf/cf`, uploads `mooncf-app` and `mooncf-upstream` with env bindings (`*_PASS` uses `secret_text`), enables workers.dev, and runs online tests. When `PG_HOST` / `VALKEY_HOST` are configured, it also runs `online-pg`, `online-valkey`, and `online-cache` (`CF_TEST_DATA=0` skips these data checks).
 
 ## 6. References
 

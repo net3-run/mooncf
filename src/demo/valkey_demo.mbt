@@ -1,7 +1,42 @@
 ///|
-pub fn ping(host : String, port : Int32, timeout_ms : Int32) -> String {
+async fn connect_client(
+  host : String,
+  port : Int32,
+  timeout_ms : Int32,
+  username : String,
+  password : String,
+  tls_mode : Int32,
+) -> @valkey.Client raise @valkey.ValkeyError {
+  let mode = if tls_mode == 1 {
+    @socket.TlsMode::StartTls
+  } else if tls_mode == 2 {
+    @socket.TlsMode::On
+  } else {
+    @socket.TlsMode::Off
+  }
+  let user = if username == "" { None } else { Some(username) }
+  let pass = if password == "" { None } else { Some(password) }
+  @valkey.connect(
+    host,
+    port=port,
+    username=user,
+    password=pass,
+    tls=mode,
+    timeout_ms=timeout_ms,
+  )
+}
+
+///|
+pub fn ping(
+  host : String,
+  port : Int32,
+  timeout_ms : Int32,
+  username : String,
+  password : String,
+  tls_mode : Int32,
+) -> String {
   @rt.run_noraise(() => {
-    let client = @valkey.connect(host, port=port, timeout_ms=timeout_ms) catch {
+    let client = connect_client(host, port, timeout_ms, username, password, tls_mode) catch {
       @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
     }
     defer client.close()
@@ -16,9 +51,16 @@ pub fn ping(host : String, port : Int32, timeout_ms : Int32) -> String {
 }
 
 ///|
-pub fn kv(host : String, port : Int32, key : String) -> String {
+pub fn kv(
+  host : String,
+  port : Int32,
+  key : String,
+  username : String,
+  password : String,
+  tls_mode : Int32,
+) -> String {
   @rt.run_noraise(() => {
-    let client = @valkey.connect(host, port=port, timeout_ms=3000) catch {
+    let client = connect_client(host, port, 3000, username, password, tls_mode) catch {
       @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
     }
     defer client.close()
@@ -53,9 +95,16 @@ pub fn kv(host : String, port : Int32, key : String) -> String {
 }
 
 ///|
-pub fn collections(host : String, port : Int32, key : String) -> String {
+pub fn collections(
+  host : String,
+  port : Int32,
+  key : String,
+  username : String,
+  password : String,
+  tls_mode : Int32,
+) -> String {
   @rt.run_noraise(() => {
-    let client = @valkey.connect(host, port=port, timeout_ms=3000) catch {
+    let client = connect_client(host, port, 3000, username, password, tls_mode) catch {
       @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
     }
     defer client.close()
@@ -116,9 +165,16 @@ pub fn collections(host : String, port : Int32, key : String) -> String {
 }
 
 ///|
-pub fn pipeline(host : String, port : Int32, key : String) -> String {
+pub fn pipeline(
+  host : String,
+  port : Int32,
+  key : String,
+  username : String,
+  password : String,
+  tls_mode : Int32,
+) -> String {
   @rt.run_noraise(() => {
-    let client = @valkey.connect(host, port=port, timeout_ms=3000) catch {
+    let client = connect_client(host, port, 3000, username, password, tls_mode) catch {
       @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
     }
     defer client.close()

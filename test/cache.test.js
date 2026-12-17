@@ -1,44 +1,39 @@
 import {
+  PG_DATABASE,
+  PG_HOST,
+  PG_PASSWORD,
+  PG_PORT,
+  PG_USER,
+  VALKEY_HOST,
+  VALKEY_PORT,
   assertIncludes,
-  finish,
-  requestJson,
-  withWorkerd,
+  requestOk,
+  runSuite,
+  toQuery,
 } from "./workerd-server.js";
 
-const errors = [];
-const check = async (name, fn) => {
-  try {
-    await fn();
-    console.log("  passed " + name);
-  } catch (error) {
-    errors.push(name + ": " + String(error?.message ?? error));
-  }
-};
+const PARAMS = toQuery([
+  ["redis_host", VALKEY_HOST],
+  ["redis_port", VALKEY_PORT],
+  ["pg_host", PG_HOST],
+  ["pg_port", PG_PORT],
+  ["database", PG_DATABASE],
+  ["user", PG_USER],
+  ["password", PG_PASSWORD],
+  ["tls", 0],
+]);
 
-const params = [
-  "redis_host=" + encodeURIComponent(process.env.VALKEY_HOST ?? "127.0.0.1"),
-  "redis_port=" + Number(process.env.VALKEY_PORT ?? 22100),
-  "pg_host=" + encodeURIComponent(process.env.PG_HOST ?? "127.0.0.1"),
-  "pg_port=" + Number(process.env.PG_PORT ?? 25432),
-  "database=" + encodeURIComponent(process.env.PG_DATABASE ?? "demo"),
-  "user=" + encodeURIComponent(process.env.PG_USER ?? "demo"),
-  "password=" + encodeURIComponent(process.env.PG_PASSWORD ?? "local-secret"),
-  "tls=0",
-].join("&");
-
-await withWorkerd(async (base) => {
-  const key = "mooncf:it:cache:" + Date.now();
+await runSuite("cache-integration", async (base, check) => {
+  const key = "mooncf:it:cache:" + Date.now(),
+    path = "/cache?" + PARAMS + "&" + toQuery([["key", key]]);
   await check("cache-aside", async () => {
-    const first = await requestJson(base, "/cache?" + params + "&key=" + encodeURIComponent(key));
-    assertIncludes(first.output, "hit=false", "cache first");
-    assertIncludes(first.output, "source=pg", "cache first");
-    assertIncludes(first.output, "value=pg:" + key, "cache first");
-    assertIncludes(first.output, "cached=true", "cache first");
-    const second = await requestJson(base, "/cache?" + params + "&key=" + encodeURIComponent(key));
-    assertIncludes(second.output, "hit=true", "cache second");
-    assertIncludes(second.output, "source=valkey", "cache second");
-    assertIncludes(second.output, "value=pg:" + key, "cache second");
+    const first = await requestOk(base, path);
+    for (const part of ["hit=false", "source=pg", "value=pg:" + key, "cached=true"]) {
+      assertIncludes(first.output, part, "cache first");
+    }
+    const second = await requestOk(base, path);
+    for (const part of ["hit=true", "source=valkey", "value=pg:" + key]) {
+      assertIncludes(second.output, part, "cache second");
+    }
   });
 });
-
-finish("cache-integration", errors);
