@@ -16,9 +16,9 @@
 | 10 | [Valkey Pipeline 与事务](../done/10-valkey-pipeline.md) | 已完成 |
 | 11 | [Valkey 命令生成脚本 `tool/gen_valkey.mjs`](../done/11-tool-valkey.md) | 已完成 |
 | 12 | [PG 帧解析与请求编码](../done/12-pg-wire.md) | 已完成 |
-| 13 | [PG 认证（Cleartext/MD5/SCRAM）](13-pg-auth.md) | 待办 |
-| 14 | [PG 响应解码与 OID 类型映射](14-pg-decode.md) | 待办 |
-| 15 | [PG 客户端查询与事务](15-pg-client.md) | 待办 |
+| 13 | [PG 认证（Cleartext/MD5/SCRAM）](../done/13-pg-auth.md) | 已完成 |
+| 14 | [PG 响应解码与 OID 类型映射](../done/14-pg-decode.md) | 已完成 |
+| 15 | [PG 客户端查询与事务](../done/15-pg-client.md) | 已完成 |
 | 16 | [PG 类型生成脚本 `tool/gen_pg_types.mjs`](16-tool-pg.md) | 待办 |
 | 17 | [工作台演示代码 `src/demo` 与路由](17-demo.md) | 待办 |
 | 18 | [MoonBit 单元测试补齐](18-unit-tests.md) | 待办 |
