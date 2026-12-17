@@ -5,7 +5,6 @@
 fn reply_array_items(resp : Resp) -> Array[Resp] raise ValkeyError {
   match resp {
     Array(items) | Set(items) => items
-    Null => []
     _ => raise ValkeyError("expected array/set reply from Valkey")
   }
 }
@@ -15,9 +14,7 @@ fn reply_text_array(resp : Resp) -> Array[String] raise ValkeyError {
   let items = reply_array_items(resp)
   let out : Array[String] = []
   for item in items {
-    if !(item is Null) {
-      out.push(reply_text(item))
-    }
+    out.push(reply_text(item))
   }
   out
 }
@@ -109,15 +106,6 @@ pub fn hgetall(
       let out : Map[String, String] = Map([])
       for pair in pairs {
         out.set(reply_text(pair.0), reply_text(pair.1))
-      }
-      out
-    }
-    Array(items) => {
-      let out : Map[String, String] = Map([])
-      let mut i = 0
-      while i + 1 < items.length() {
-        out.set(reply_text(items[i]), reply_text(items[i + 1]))
-        i += 2
       }
       out
     }
@@ -296,20 +284,11 @@ pub fn zrange_with_scores(
   args.push(text("WITHSCORES"))
   let items = reply_array_items(conn.cmd(args))
   let out : Array[(String, Double)] = []
-  // RESP3 returns nested pairs; RESP2 style flat arrays are accepted too.
-  if items.length() > 0 && items[0] is Array(_) {
-    for item in items {
-      match item {
-        Array(pair) if pair.length() == 2 =>
-          out.push((reply_text(pair[0]), reply_double(pair[1])))
-        _ => raise ValkeyError("invalid ZRANGE WITHSCORES pair")
-      }
-    }
-  } else {
-    let mut i = 0
-    while i + 1 < items.length() {
-      out.push((reply_text(items[i]), reply_double(items[i + 1])))
-      i += 2
+  for item in items {
+    match item {
+      Array(pair) if pair.length() == 2 =>
+        out.push((reply_text(pair[0]), reply_double(pair[1])))
+      _ => raise ValkeyError("invalid ZRANGE WITHSCORES pair")
     }
   }
   out

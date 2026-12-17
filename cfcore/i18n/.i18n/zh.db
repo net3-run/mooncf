@@ -120,3 +120,186 @@ j9puHgaNvpb1sY_XsgqlVw ```
 lBmkQVP3YTGfPlihhBsWeQ Do not pull `env.socket_*` or `env.crypto_*` host symbols into unit test paths that run independently; otherwise, the `moon test` runner may fail to instantiate because the host modules are missing.
 3YmFUAQ9sUfcJxYlUl0pvg # License
 86rel5q6xp7J9auDcO2IBA MIT; see `LICENSE` in the repository root.
+@README.md/uz/Setwc9aqIdaZ0EC_XZ_vqw
+7TSoBABXsbcVqQ1ESXQx3A # cfcore
+4KjxPEoO-hEb-IRO7kidIQ `3tieto/cfcore` — Cloudflare Workers (`workerd` + MoonBit `wasm-gc`) uchun loyihalanigan quyi darajadagi infratuzilma paketi. U uzatish abstraksiyasini, ikkilik bayt koʻprigini, kodlash-dekodlash vositalarini va shifrlash primitivlarini tashqi siklik bogʻliqliksiz bitta modulda birlashtiradi va `3tieto/cfpg`, `3tieto/cfvk` hamda boshqa protokol klientlari tomonidan qayta foydalanishni taʼminlaydi.
+dftF3bJxU0oErCt7wEUSrg # Dizayn maqsadlari va chaqiruv munosabatlari
+1k6gRmLZjPJzgL-xlNvAZQ Workers muhitida TCP soketlari va WebCrypto ikkalasim ham asinxron Promise interfeyslariga ega, Wasm modullari esa standart holda sinxron funksiya imzolari bilan eksport qilinadi. `cfcore` ularning oʻrtasida turib, JS tomondagi `WebAssembly.Suspending` va `WebAssembly.promising` orqali asinxron kutishni V8 JSPI yuguruvchi dastasi almashinuvi orqali bajaradi.
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+Q-cu2151duIgLNaU9NlQTQ A["Yuqori darajadagi protokol paketlari (cfpg / cfvk / foydalanuvchi kodi)"] --> B["3tieto/cfcore/socket (Transport / TlsMode)"]
+GClO7IbwPzocWFub9FolWA A --> C["3tieto/cfcore/codec (Base64 / Hex)"]
+sz6IdOappv2nDIK9bPEmYQ A --> D["3tieto/cfcore/crypto (WebCrypto / MD5)"]
+6dzxfTUCgzxkFEBcOSohWA A -. "Ixtiyoriy hamkorlik asosidagi jadallashtirish" .-> E["3tieto/cfcore/rt (Deque korutina jadallagichi)"]
+1Wnqa9y3xY1_f2NtnGHSdQ B --> F["src/worker/socket.js (cloudflare:sockets + JSPI)"]
+kT7dGPUM_aAt2Jty4dPPMw D --> G["src/worker/crypto.js (crypto.subtle)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+7VUq2zRRh7_zKWSjJMk1Gw Asosiy protokol mantiqisi faqat `Transport` traitiga qarab yoziladi va birlik sinovlarda uni xotira Mockʻi bilan almashtirish mumkin — har safar haqiqiy tarmoq muhitini ishga tushirish shart emas.
+i26_0iWNZxHid9OgXao_jQ # Oʻrnatish va import qilish
+uq4Z3dvPhj1UwpqYeBCwOg Modulni loyiha katalogiga oʻrnating:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+1DtkUFhLyaCa05PiojTidQ moon add 3tieto/cfcore
+j9puHgaNvpb1sY_XsgqlVw ```
+8enngZ3vgoDV09dV60PHOw Kerakli boʻlgan paketning `moon.pkg` faylida uni quyi paket sifatida import qiling:
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+pgZIqcj-0wec21Qi3cto1g "3tieto/cfcore/codec" @codec,
+oTUuChe7NPPWsXyMgxRFiw "3tieto/cfcore/crypto" @crypto,
+TdyCZ_PEmHaggA48S89itQ "3tieto/cfcore/rt" @rt,
+j9puHgaNvpb1sY_XsgqlVw ```
+hM7W94SoxAHBZb2Yv-SPEA # Quyi paketlarning vazifalari
+8ApPD0s-p4Zn5wA0_vJUZg | Quyi paket | Asosiy eksportlar va imkoniyatlar | Quyi darajadagi amalga oshirish |
+bLB3gpFNgSzN4EvR0J1-3w | `3tieto/cfcore/socket` | `pub(open) trait Transport`, `CfTransport`, `TlsMode` (`Off` / `On` / `StartTls`, `from_int` / `to_int`), `bytes_to_latin1` / `latin1_to_bytes` | Mezbon `cloudflare:sockets` + UTF-16 doimiy uzunlikdagi kod birliklari koʻprigi |
+sYO0NY1UM-rHLMZHA2M53g | `3tieto/cfcore/codec` | `base64_encode` / `base64_decode` (4 baytli moslashtirish va toʻldirishni majburiy tekshiradi), `hex_encode` / `hex_decode`, `CodecError` | `moonbitlang/core/encoding/base64` va `encoding/hex` |
+VNfZI972qVPjQKKcVtJ5eQ | `3tieto/cfcore/crypto` | `sha256`, `hmac_sha256`, `pbkdf2_sha256`, `random_bytes`, `normalize_password`, `md5` / `md5_hex` | Mezbon WebCrypto + sof MoonBit MD5 |
+gUn0yLLJWkZiQR53Szz0YQ | `3tieto/cfcore/rt` | `run`, `run_noraise`, `spawn`, `spawn_task`, `Task::wait`, `pause` | `@deque.Deque` asosidagi bir oʻzakli $O(1)$ hamkorlikli jadallashtirish |
+5SGIUDMHusAZeYLHiVhuXA Sof JSPI holatida yuqori darajadagi ulanish va soʻrov funksiyalariga qoʻshimcha `async` belgilash shart emas — ular oʻqish-yozish chegarasida bevosita toʻxtatilishi mumkin. `3tieto/cfcore/rt` faqat MoonBit ichida bir vaqtning oʻzida bajariladigan quyi vazifalarga boʻlish zarur boʻlgandagina kerak boʻlganda kiritiladi.
+gF6GhzB4hJxpc6axMaEsCA # Tezkor misol
+kLsydOV9Ol0eKKVlId-u-g `@socket.CfTransport` va `@codec` yordamida xom baytlarni yuborish va qabul qilish:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+6T-OV4QeEd9ZknfWMnxHYg let conn = @socket.connect(
+Oa4hZrV-TxlZ580oja9CDA mode=@socket.TlsMode::from_int(tls_mode),
+II8Nuw3INPNtT9JmwIIWWA timeout_ms=3000,
+cx1DM_2dNUo9B6S2_AZrWA defer conn.close()
+PhTfT3yrq-kt-GHvYD1ulQ let _ = conn.write(b"PING\r\n")
+1RyUSTN86Td-7r8a9gt0sw if conn.read() is Some(chunk) {
+3LRAnxbs90T9SlSj9GRNww let _ = @codec.hex_encode(chunk)
+j9puHgaNvpb1sY_XsgqlVw ```
+JM-mQnwyeEfHDzv62cO-mw Protokolni sinash uchun oʻz xotira Mockʻingizni yozish kerak boʻlsa, ochiq berilgan `@socket.Transport` traitini bevosita amalga oshirishingiz mumkin.
+-7yXEGJgJaoC2uGAX9-bEA # Mezbon yopishqoq interfeysi
+y_FXqVexIntjPLyd71CfQQ `socket` va `crypto` quyi paketlari JS mezboni `env` import jadvali orqali tegishli funksiyalarni taʼminlashiga bogʻliq:
+_NFZZ4MZruS7uCuG__F-Yg `socket`: `env.socket_connect`, `socket_write`, `socket_read`, `socket_start_tls`, `socket_close`, `socket_set_timeout`, `socket_error`. Tafsilotlar uchun repozitoriydagi `src/worker/socket.js` fayliga qarang.
+tfpfxx-uVqLxVjY1jwZ_gg `crypto`: `env.crypto_random`, `crypto_sha256`, `crypto_hmac_sha256`, `crypto_pbkdf2_sha256`, `crypto_normalize`. Tafsilotlar uchun repozitoriydagi `src/worker/crypto.js` fayliga qarang.
+_XWR4T-WJLILEM44fZHMdA Asinxron mezbon funksiyalar majburiy `WebAssembly.Suspending` bilan oʻralishi kerak. Ikkilik yuklamalar har bir bayt uchun bitta UTF-16 kod birligidan foydalanadigan satr koʻrinishida qayta uzatiladi, bu esa qoʻshimcha UTF-8 kodlash-dekodlash natijasida xom baytlarning buzilishiga yoʻl qoʻymaydi. Aniq amalga oshirish `src/worker/wasm.js` va `src/worker/bytes.js` fayllarida keltirilgan.
+PXLEI0TSsA_K6XIKUdoTbg # Ishlab chiqish va sinov
+I94HjZ11rkDza0eY1HhnGA Ish maydonining ildiz katalogida tekshiruv va sinovlarni bajaring:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+AoJD7Vsm1wozAoUMvjIiYg moon test --target wasm-gc -p 3tieto/cfcore/codec -p 3tieto/cfcore/crypto -p 3tieto/cfcore/socket -p 3tieto/cfcore/rt
+j9puHgaNvpb1sY_XsgqlVw ```
+lBmkQVP3YTGfPlihhBsWeQ Mustaqil ishlaydigan birlik sinovlar yoʻlida `env.socket_*` yoki `env.crypto_*` mezbon belgilarini kiritmang — aks holda `moon test` ishga tushirgichi mezbon modullar yetishmasligi sababli ularni instansiyalashni bajara olmaydi.
+3YmFUAQ9sUfcJxYlUl0pvg # Licenziya
+86rel5q6xp7J9auDcO2IBA MIT. Tafsilotlar uchun repozitoriyning ildiz katalogidagi `LICENSE` fayliga qarang.
+@README.md/fi/Setwc9aqIdaZ0EC_XZ_vqw
+7TSoBABXsbcVqQ1ESXQx3A # cfcore
+4KjxPEoO-hEb-IRO7kidIQ `3tieto/cfcore` on Cloudflare Workersille (`workerd` + MoonBit `wasm-gc`) suunniteltu alustatasoinen infrastruktuuripaketti. Se kokoaa siirtoabstraktiot, binaaribittisillat, koodauksen ja dekoodauksen sekä salaamisen primitiivit moduuliin, jossa ei ole ulkoisia riippuvuuskiertoja, jotta `3tieto/cfpg`, `3tieto/cfvk` ja muut protokollaklietit voivat käyttää sitä uudelleen.
+dftF3bJxU0oErCt7wEUSrg # Suunnittelutavoitteet ja kutsusuhteet
+1k6gRmLZjPJzgL-xlNvAZQ Workers-ympäristössä sekä TCP-socketit että WebCrypto ovat epäsynkronisia Promise-rajapintoja, kun taas Wasm-moduulit tuovat oletusarvoisesti ulos synkronisia funktion allekirjoituksia. `cfcore` toimii näiden välissä ja käyttää yhdessä JS-puolen `WebAssembly.Suspending`- ja `WebAssembly.promising`-mekanismeja siirtäen epäsynkronisen odotuksen V8:n JSPI-pinon vaihtojen käsiteltäväksi.
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+Q-cu2151duIgLNaU9NlQTQ A["Ylemmän tason protokollapaketit (cfpg / cfvk / käyttäjäkoodi)"] --> B["3tieto/cfcore/socket (Transport / TlsMode)"]
+GClO7IbwPzocWFub9FolWA A --> C["3tieto/cfcore/codec (Base64 / Hex)"]
+sz6IdOappv2nDIK9bPEmYQ A --> D["3tieto/cfcore/crypto (WebCrypto / MD5)"]
+6dzxfTUCgzxkFEBcOSohWA A -. "Valinnainen yhteistyöajoitus" .-> E["3tieto/cfcore/rt (Deque-korutiinien ajoitin)"]
+1Wnqa9y3xY1_f2NtnGHSdQ B --> F["src/worker/socket.js (cloudflare:sockets + JSPI)"]
+kT7dGPUM_aAt2Jty4dPPMw D --> G["src/worker/crypto.js (crypto.subtle)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+7VUq2zRRh7_zKWSjJMk1Gw Keskeinen protokollalogiikka on kirjoitettu ainoastaan `Transport`-traitia vastaan, joten yksikkötestauksessa sen voi korvata muistissa toimivalla Mock-kohteella ilman todellisen verkkoympäristön käynnistämistä joka kerta.
+i26_0iWNZxHid9OgXao_jQ # Asennus ja tuonti
+uq4Z3dvPhj1UwpqYeBCwOg Asenna moduuli projektihakemistoon:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+1DtkUFhLyaCa05PiojTidQ moon add 3tieto/cfcore
+j9puHgaNvpb1sY_XsgqlVw ```
+8enngZ3vgoDV09dV60PHOw Tuo alipaketti tarvittavaan `moon.pkg`-tiedostoon:
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+pgZIqcj-0wec21Qi3cto1g "3tieto/cfcore/codec" @codec,
+oTUuChe7NPPWsXyMgxRFiw "3tieto/cfcore/crypto" @crypto,
+TdyCZ_PEmHaggA48S89itQ "3tieto/cfcore/rt" @rt,
+j9puHgaNvpb1sY_XsgqlVw ```
+hM7W94SoxAHBZb2Yv-SPEA # Alipakettien vastuut
+8ApPD0s-p4Zn5wA0_vJUZg | Alipaketti | Keskeiset tuodut ja kyvyt | Alustatason toteutus |
+bLB3gpFNgSzN4EvR0J1-3w | `3tieto/cfcore/socket` | `pub(open) trait Transport`, `CfTransport`, `TlsMode` (`Off` / `On` / `StartTls`, `from_int` / `to_int`), `bytes_to_latin1` / `latin1_to_bytes` | Isännöity `cloudflare:sockets` + UTF-16:n kiinteän pituuden koodiyksikön merkkisilta |
+sYO0NY1UM-rHLMZHA2M53g | `3tieto/cfcore/codec` | `base64_encode` / `base64_decode` (pakollinen 4 tavun tasaus ja täydennystarkistus), `hex_encode` / `hex_decode`, `CodecError` | `moonbitlang/core/encoding/base64` ja `encoding/hex` |
+VNfZI972qVPjQKKcVtJ5eQ | `3tieto/cfcore/crypto` | `sha256`, `hmac_sha256`, `pbkdf2_sha256`, `random_bytes`, `normalize_password`, `md5` / `md5_hex` | Isännöity WebCrypto + puhdas MoonBit-MD5 |
+gUn0yLLJWkZiQR53Szz0YQ | `3tieto/cfcore/rt` | `run`, `run_noraise`, `spawn`, `spawn_task`, `Task::wait`, `pause` | `@deque.Deque`-pohjainen yhden säikeen $O(1)$-aikainen yhteistyöajoitus |
+5SGIUDMHusAZeYLHiVhuXA Puhtaassa JSPI-tilanteessa ylemmän tason yhteys- ja kyselyfunktiot eivät tarvitse erillistä `async`-merkintää, vaan ne voidaan keskeyttää suoraan luku- ja kirjoitusrajalla. `3tieto/cfcore/rt` tarvitsee tuoda vasta, kun MoonBitin sisällä halutaan hajauttaa tehtäviä alitehtäviksi samanaikaisesti.
+gF6GhzB4hJxpc6axMaEsCA # Pikaesimerkki
+kLsydOV9Ol0eKKVlId-u-g Alkuperäisten bittien lähetys ja vastaanotto `@socket.CfTransport`- ja `@codec`-rajapintojen avulla:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+6T-OV4QeEd9ZknfWMnxHYg let conn = @socket.connect(
+Oa4hZrV-TxlZ580oja9CDA mode=@socket.TlsMode::from_int(tls_mode),
+II8Nuw3INPNtT9JmwIIWWA timeout_ms=3000,
+cx1DM_2dNUo9B6S2_AZrWA defer conn.close()
+PhTfT3yrq-kt-GHvYD1ulQ let _ = conn.write(b"PING\r\n")
+1RyUSTN86Td-7r8a9gt0sw if conn.read() is Some(chunk) {
+3LRAnxbs90T9SlSj9GRNww let _ = @codec.hex_encode(chunk)
+j9puHgaNvpb1sY_XsgqlVw ```
+JM-mQnwyeEfHDzv62cO-mw Jos protokollatestaukseen tarvitaan oma muistissa toimiva Mock-kohte, julkaistu `@socket.Transport`-trait voidaan toteuttaa suoraan.
+-7yXEGJgJaoC2uGAX9-bEA # Isännän liimarakennesopimus
+y_FXqVexIntjPLyd71CfQQ `socket`- ja `crypto`-alipaketit edellyttävät, että JS-isäntä tuottaa vastaavat funktiot `env`-tuontitaulukon kautta:
+_NFZZ4MZruS7uCuG__F-Yg `socket`: `env.socket_connect`, `socket_write`, `socket_read`, `socket_start_tls`, `socket_close`, `socket_set_timeout`, `socket_error`. Katso arkiston tiedosto `src/worker/socket.js`.
+tfpfxx-uVqLxVjY1jwZ_gg `crypto`: `env.crypto_random`, `crypto_sha256`, `crypto_hmac_sha256`, `crypto_pbkdf2_sha256`, `crypto_normalize`. Katso arkiston tiedosto `src/worker/crypto.js`.
+_XWR4T-WJLILEM44fZHMdA Epäsynkroniset isännän funktiot on käärittävä `WebAssembly.Suspending`-rakenteeseen. Binaariset tietosisällöt siirretään edestakaisin merkkijonona, jossa kukin tavu edustaa yhtä UTF-16-koodiyksikköä, jotta ylimääräinen UTF-8-koodaus tai -dekoodaus ei vaurioita alkuperäisiä bittejä. Tarkemmat toteutukset: `src/worker/wasm.js` ja `src/worker/bytes.js`.
+PXLEI0TSsA_K6XIKUdoTbg # Kehitys ja testaus
+I94HjZ11rkDza0eY1HhnGA Suorita tarkistus ja testit työtilan juurihakemistossa:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+AoJD7Vsm1wozAoUMvjIiYg moon test --target wasm-gc -p 3tieto/cfcore/codec -p 3tieto/cfcore/crypto -p 3tieto/cfcore/socket -p 3tieto/cfcore/rt
+j9puHgaNvpb1sY_XsgqlVw ```
+lBmkQVP3YTGfPlihhBsWeQ Huomaa, ettei erikseen ajettaviin yksikkötestipoluihin saa tuoda `env.socket_*`- tai `env.crypto_*`-isännän symboleja, sillä muuten `moon test`-suoritin ei pysty instansoimaan niitä, kun isännän moduulit puuttuvat.
+3YmFUAQ9sUfcJxYlUl0pvg # Lisenssi
+86rel5q6xp7J9auDcO2IBA MIT, katso arkiston juurihakemiston tiedosto `LICENSE`.
+@README.md/lt/Setwc9aqIdaZ0EC_XZ_vqw
+7TSoBABXsbcVqQ1ESXQx3A # cfcore
+4KjxPEoO-hEb-IRO7kidIQ `3tieto/cfcore` yra pagrindinės infrastruktūros paketas, sukurtas „Cloudflare Workers" („workerd" + „MoonBit" `wasm-gc`). Jame perduodamos abstrakcijos, dvejetainių baitų tiltai, kodavimo ir šifravimo primityvai sujungti į vieną modulį be išorinių ciklinių priklausomybių, kad jį galėtų pakartotinai naudoti `3tieto/cfpg`, `3tieto/cfvk` ir kiti protokolų klientai.
+dftF3bJxU0oErCt7wEUSrg # Projektavimo tikslai ir skambučių ryšiai
+1k6gRmLZjPJzgL-xlNvAZQ „Workers" aplinkoje ir TCP lizdai, ir „WebCrypto" yra asinchroninės „Promise" sąsajos, o Wasm moduliai pagal nutylėjimą eksportuoja sinchronines funkcijų parašis. `cfcore` veikia tarp šių dviejų ir, pasitelkdamas JS pusėje esančius `WebAssembly.Suspending` bei `WebAssembly.promising`, perduoda asinchroninio laukimo užduotį V8 JSPI stekų persijungimui.
+qSgNMgTPze_VvJqZlMzrpA ```mermaid
+KBwBBzLz1r32BFB3xt6p-w flowchart TD
+Q-cu2151duIgLNaU9NlQTQ A["Aukštesnio lygio protokolų paketai (cfpg / cfvk / naudotojo kodas)"] --> B["3tieto/cfcore/socket (Transport / TlsMode)"]
+GClO7IbwPzocWFub9FolWA A --> C["3tieto/cfcore/codec (Base64 / Hex)"]
+sz6IdOappv2nDIK9bPEmYQ A --> D["3tieto/cfcore/crypto (WebCrypto / MD5)"]
+6dzxfTUCgzxkFEBcOSohWA A -. "Pasirenkamas bendradarbiškas planavimas" .-> E["3tieto/cfcore/rt (Deque koretinis planuotojas)"]
+1Wnqa9y3xY1_f2NtnGHSdQ B --> F["src/worker/socket.js (cloudflare:sockets + JSPI)"]
+kT7dGPUM_aAt2Jty4dPPMw D --> G["src/worker/crypto.js (crypto.subtle)"]
+j9puHgaNvpb1sY_XsgqlVw ```
+7VUq2zRRh7_zKWSjJMk1Gw Pagrindinė protokolo logika rašoma tik remiantis „Transport" traktu, todėl testavimo metu ją galima pakeisti atminties mock objektu ir kiekvieną kartą nepradėti tikros tinklo aplinkos.
+i26_0iWNZxHid9OgXao_jQ # Diegimas ir importavimas
+uq4Z3dvPhj1UwpqYeBCwOg Įdiekite modulį projekto kataloge:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+1DtkUFhLyaCa05PiojTidQ moon add 3tieto/cfcore
+j9puHgaNvpb1sY_XsgqlVw ```
+8enngZ3vgoDV09dV60PHOw Importuokite kaip subpaketą reikiamame pakete `moon.pkg`:
+j9puHgaNvpb1sY_XsgqlVw ```
+9Keb930daVZpIVlmF_thzQ import {
+b74xu2TFvnsxvVJrCDGWZA "3tieto/cfcore/socket" @socket,
+pgZIqcj-0wec21Qi3cto1g "3tieto/cfcore/codec" @codec,
+oTUuChe7NPPWsXyMgxRFiw "3tieto/cfcore/crypto" @crypto,
+TdyCZ_PEmHaggA48S89itQ "3tieto/cfcore/rt" @rt,
+j9puHgaNvpb1sY_XsgqlVw ```
+hM7W94SoxAHBZb2Yv-SPEA # Subpaketų paskirtys
+8ApPD0s-p4Zn5wA0_vJUZg | Subpaketas | Pagrindiniai eksportai ir galimybės | Bazinė implementacija |
+bLB3gpFNgSzN4EvR0J1-3w | `3tieto/cfcore/socket` | `pub(open) trait Transport`, `CfTransport`, `TlsMode` (`Off` / `On` / `StartTls`, `from_int` / `to_int`), `bytes_to_latin1` / `latin1_to_bytes` | Hosto `cloudflare:sockets` + fiksuoto ilgio UTF-16 kodavimo vienetų tiltas |
+sYO0NY1UM-rHLMZHA2M53g | `3tieto/cfcore/codec` | `base64_encode` / `base64_decode` (privaloma 4 baitų išlyginimo ir papildymo patikra), `hex_encode` / `hex_decode`, `CodecError` | `moonbitlang/core/encoding/base64` ir `encoding/hex` |
+VNfZI972qVPjQKKcVtJ5eQ | `3tieto/cfcore/crypto` | `sha256`, `hmac_sha256`, `pbkdf2_sha256`, `random_bytes`, `normalize_password`, `md5` / `md5_hex` | Hosto „WebCrypto" + grynojo „MoonBit" MD5 |
+gUn0yLLJWkZiQR53Szz0YQ | `3tieto/cfcore/rt` | `run`, `run_noraise`, `spawn`, `spawn_task`, `Task::wait`, `pause` | Vieno gijos $O(1)$ bendradarbinis planavimas, pagrįstas `@deque.Deque` |
+5SGIUDMHusAZeYLHiVhuXA Grynai JSPI scenarijuose aukštesnio lygio ryšio ir užklausų funkcijoms nereikia papildomai žymėti `async` – jos gali būti tiesiogiai sustabdytos skaitymo ar rašymo ribose. `3tieto/cfcore/rt` reikia įtraukti tik tada, kai „MoonBit" viduje būtina konkurenciškai skaidyti užduotis į subužduotis.
+gF6GhzB4hJxpc6axMaEsCA # Greitas pavyzdys
+kLsydOV9Ol0eKKVlId-u-g Siųskite ir priimkite žalius baitus naudodami `@socket.CfTransport` ir `@codec`:
+DO40KSUIjzoXSKp236m4Rg ```moonbit
+6T-OV4QeEd9ZknfWMnxHYg let conn = @socket.connect(
+Oa4hZrV-TxlZ580oja9CDA mode=@socket.TlsMode::from_int(tls_mode),
+II8Nuw3INPNtT9JmwIIWWA timeout_ms=3000,
+cx1DM_2dNUo9B6S2_AZrWA defer conn.close()
+PhTfT3yrq-kt-GHvYD1ulQ let _ = conn.write(b"PING\r\n")
+1RyUSTN86Td-7r8a9gt0sw if conn.read() is Some(chunk) {
+3LRAnxbs90T9SlSj9GRNww let _ = @codec.hex_encode(chunk)
+j9puHgaNvpb1sY_XsgqlVw ```
+JM-mQnwyeEfHDzv62cO-mw Jei norite patys parašyti atminties mock objektą protokolui testuoti, galite tiesiog implementuoti atvertą `@socket.Transport` traktą.
+-7yXEGJgJaoC2uGAX9-bEA # Hosto jungties sutartis
+y_FXqVexIntjPLyd71CfQQ `socket` ir `crypto` subpaketai priklauso nuo to, kad JS hostas per `env` importavimo lentelę pateiktų atitinkamas funkcijas:
+_NFZZ4MZruS7uCuG__F-Yg `socket`: `env.socket_connect`, `socket_write`, `socket_read`, `socket_start_tls`, `socket_close`, `socket_set_timeout`, `socket_error`. Žr. saugyklos failą `src/worker/socket.js`.
+tfpfxx-uVqLxVjY1jwZ_gg `crypto`: `env.crypto_random`, `crypto_sha256`, `crypto_hmac_sha256`, `crypto_pbkdf2_sha256`, `crypto_normalize`. Žr. saugyklos failą `src/worker/crypto.js`.
+_XWR4T-WJLILEM44fZHMdA Asinchroninės hosto funkcijos turi būti apgaubtos `WebAssembly.Suspending`, o dvejetainiai duomenų kroviniai perduodami pirmyn ir atgal kaip eilutės, kuriose kiekvienas baitas atitinka vieną UTF-16 kodavimo vienetą. Taip išvengiama papildomo UTF-8 kodavimo ir dekodavimo, galinčio sugadinti originalius baitus. Išsamesnę implementaciją žr. failuose `src/worker/wasm.js` ir `src/worker/bytes.js`.
+PXLEI0TSsA_K6XIKUdoTbg # Plėtra ir testavimas
+I94HjZ11rkDza0eY1HhnGA Darbo srities pagrindiniame kataloge paleiskite patikrą ir testus:
+IvYB-8GN3Em4pXgppeN0-w ```sh
+XQlGTHw_8b7rpDl7GLKieA moon check --target wasm-gc --deny-warn
+AoJD7Vsm1wozAoUMvjIiYg moon test --target wasm-gc -p 3tieto/cfcore/codec -p 3tieto/cfcore/crypto -p 3tieto/cfcore/socket -p 3tieto/cfcore/rt
+j9puHgaNvpb1sY_XsgqlVw ```
+lBmkQVP3YTGfPlihhBsWeQ Įsitikinkite, kad atskirai paleidžiamuose testavimo keliuose neįtraukiate hosto simbolių `env.socket_*` ar `env.crypto_*`, nes kitaip `moon test` vykdytojas negalės jų suinstancijuoti dėl trūkstamų hosto modulių.
+3YmFUAQ9sUfcJxYlUl0pvg # Licencija
+86rel5q6xp7J9auDcO2IBA MIT. Žr. saugyklos pagrindiniame kataloge esantį failą `LICENSE`.

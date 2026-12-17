@@ -19,7 +19,6 @@ export const charsToBytes = (chars) => {
   },
   bytesToChars = (bytes) => {
     const length = bytes.length;
-    if (length === 0) return "";
     const part_li = [];
     for (let offset = 0; offset < length; offset += CHUNK_SIZE) {
       const end = Math.min(offset + CHUNK_SIZE, length);

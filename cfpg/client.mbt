@@ -310,7 +310,7 @@ pub fn connect_with(
       break
     }
   }
-  transport.set_timeout(if timeout_ms > 0 { timeout_ms } else { 0 })
+  transport.set_timeout(timeout_ms)
   client
 }
 

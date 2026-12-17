@@ -46,7 +46,6 @@ fn reply_int(resp : Resp) -> Int64 raise ValkeyError {
 fn reply_ok(resp : Resp) -> Bool raise ValkeyError {
   match resp {
     Simple(s) => s == "OK"
-    Null => false
     _ => raise ValkeyError("expected OK reply from Valkey")
   }
 }
@@ -94,7 +93,6 @@ fn[T] mget_with(
   decode : (Resp) -> T raise ValkeyError,
 ) -> Array[T] raise ValkeyError {
   match conn.cmd(args_mget(keys)) {
-    Null => []
     Array(items) => {
       let out : Array[T] = []
       for item in items {

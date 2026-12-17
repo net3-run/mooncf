@@ -5,8 +5,7 @@
 import { connect } from "cloudflare:sockets";
 import { bytesToChars, charsToBytes } from "./bytes.js";
 
-const MAX_READ_BYTES = 16 * 1024 * 1024,
-  MIN_PORT = 1,
+const MIN_PORT = 1,
   MAX_PORT = 65535,
   TLS_MODE_LI = ["off", "on", "starttls"],
   OK = 0,
@@ -126,9 +125,7 @@ export const socketConnect = async (host, port, mode, timeout_ms) => {
           }
           if (value.byteLength === 0) continue;
           handle.error = "";
-          const bytes =
-            value.byteLength <= MAX_READ_BYTES ? value : value.subarray(0, MAX_READ_BYTES);
-          return bytesToChars(bytes);
+          return bytesToChars(value);
         }
       } catch (error) {
         failError(handle, error);

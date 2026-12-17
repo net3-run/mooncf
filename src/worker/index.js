@@ -14,9 +14,10 @@ const STATUS_OK = 200,
   envText = (env, name, fallback = "") => env[name] || fallback,
   parseTlsMode = (value) => {
     const mode = value.trim().toLowerCase();
+    if (mode === "off") return TLS_OFF;
     if (mode === "on" || mode === "direct") return TLS_ON;
     if (mode === "starttls") return TLS_STARTTLS;
-    return TLS_OFF;
+    throw new Error("invalid TLS mode: " + value);
   },
   infoField = (text, names) => {
     for (const line of text.split(/\r?\n/)) {

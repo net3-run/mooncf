@@ -118,7 +118,7 @@ pub fn connect_with(
   if database is Some(db) {
     let _ = client.cmd(args_select(db.to_int64()))
   }
-  transport.set_timeout(if timeout_ms > 0 { timeout_ms } else { 0 })
+  transport.set_timeout(timeout_ms)
   client
 }
 

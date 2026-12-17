@@ -56,6 +56,8 @@
 
 ### 3.2 控制流与错误处理
 
+- 避免防御式编程：内部调用、字段与参数按既定契约直接使用，不为不可能出现的 `None`、空集合或非法状态添加静默回退、默认值或冗余分支。外部协议数据只在入口做一次边界校验，失败用 `raise` 明确传播；只有真实可选值和外部输入才用 `Option` 处理。
+- 跨 JS 的 `#export_name` 导出函数不要让 `raise` 逸出到宿主，未捕获异常会中断 Worker 实例；必须在导出边界捕获并转换为约定的错误返回值。
 - 使用 `guard cond else { ... }`、`guard expr is Pat else { ... }` 与 `x is Pat` 做前置校验与早退，保持主流程低缩进。
 - 区间遍历用 `for i in 0..<n`，集合遍历用 `for item in items` 或 `for i, item in items`，无限循环用 `for ;;`（或 `while true`），不使用已移除的 `for { ... }`。
 - 错误处理使用普通调用配合 `try ... catch { ... }`（`f!()` 与 `try?` 已移除）。需要将错误转为可选值时写 `try Some(expr) catch { _ => None }`，无需构造额外异常值。
