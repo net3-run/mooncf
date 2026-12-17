@@ -1,0 +1,436 @@
+# mooncf
+
+A minimal practical project for MoonBit `wasm-gc` with standalone `workerd`. Currently supports HTTP routing, zero-copy strings via JS String Builtins, asynchronous `fetch` with JSPI, and `cloudflare:sockets` TCP connections. After optimization, the `.wasm` size is 4.0 KB (1.8 KB after Brotli compression).
+
+Building on this baseline, the next step is to encapsulate native PostgreSQL (Wire Protocol v3) and Redis (RESP2 / RESP3) connection libraries for MoonBit `wasm-gc`, built on Cloudflare `connect()`.
+
+## 1. Background
+
+Cloudflare Workers and its open-source runtime `workerd` run on V8 Isolates, with strict limits on script package size and cold-start latency. Introducing non-JavaScript languages into such an environment has historically been blocked by three main issues:
+
+- **Runtime size**: Languages with GC (e.g., Go) typically must bundle the runtime and GC together into the `.wasm`, often reaching several MB; Rust is smaller but requires managing ownership and `wasm-bindgen` glue in business logic.
+- **String encoding/decoding overhead**: Traditional Wasm has no native string type. Every time a string is passed between JS and Wasm, UTF-8/UTF-16 conversion and memory copying must be performed in linear memory.
+- **Async I/O adaptation**: Edge logic heavily relies on `fetch` and network connections. Traditional synchronous Wasm cannot directly await a JS `Promise`, while using Asyncify instrumentation increases the output size.
+
+MoonBit and three WebAssembly features simultaneously solve all three issues:
+
+- **WasmGC**: Object layout and garbage collection are handled directly by the host V8 engine, eliminating the need to bundle a runtime into the `.wasm`.
+- **JS String Builtins**: Through `wasm:js-string` and `wasm:js/string-constants`, MoonBit `String` directly maps to JS string objects in V8, enabling zero-copy argument passing and return.
+- **JSPI (JavaScript Promise Integration)**: Through `WebAssembly.Suspending` and `WebAssembly.promising`, V8 suspends and resumes the Wasm call stack, allowing MoonBit to call host async APIs with ordinary synchronous code.
+
+Earlier `workerd` versions did not pass the compiler options required by JS String Builtins when loading static `.wasm` modules, causing instantiation failure for modules containing `wasm:js-string`. The new `workerd` (verified version in this article: `workerd@1.20261216.1` / V8 `16.0.141.12`) adds the `wasm_esm_integration_builtins` compatibility flag and provides native JSPI, enabling this combination to run fully both locally and in production.
+
+## 2. Objectives
+
+1. Provide a minimal MoonBit `wasm-gc` + `workerd` project template that can be directly decomposed and reused.
+2. Verify zero-copy interoperability of `JS String Builtins` with ASCII, Chinese, and emoji surrogate pairs.
+3. Verify asynchronous `fetch` and outbound TCP connections via `cloudflare:sockets` through the JSPI bridge.
+4. Provide `moon-wasm-opt` size-tuning parameters, local automated tests, and a Cloudflare API deployment script to lay the groundwork for subsequent PostgreSQL / Redis connection library encapsulation.
+
+## 3. Structure and Toolchain
+
+### Call Relationships
+
+```mermaid
+flowchart TD
+    Client["HTTP Client (curl / browser)"] --> Index
+
+    subgraph Workerd["workerd (127.0.0.1:8787 / Cloudflare Workers)"]
+        Index["src/worker/index.js — HTTP routing"]
+        WasmJS["src/worker/wasm.js — JSPI wrapper (promising / Suspending)"]
+        Wasm["mooncf.wasm — MoonBit wasm-gc (4.0 KB)"]
+        Upstream["src/worker/upstream.js — UPSTREAM Service Binding"]
+        TcpJS["src/worker/tcp.js — cloudflare:sockets"]
+
+        Index -->|"calls exported function"| WasmJS
+        WasmJS <-->|"zero-copy String (JS String Builtins)"| Wasm
+        Wasm -.->|"env.fetch (JSPI suspend/resume)"| Upstream
+        Wasm -.->|"env.tcp (JSPI suspend/resume)"| TcpJS
+    end
+
+    TcpJS -->|"connect() outbound TCP"| TcpSrv["TCP service (127.0.0.1:19999 / public network)"]
+```
+
+`index.js` handles request reception and route dispatching; `wasm.js` instantiates the `.wasm` and bridges async capabilities via JSPI. String processing and result assembly run in `_build/mooncf.wasm`.
+
+### Directory Listing
+
+**MoonBit source code (`src/`)**
+
+- `src/moon.pkg`: Root package configuration, declaring the `foreign_library` type and `wasm-gc` linkage options
+- `src/app.mbt`: Exports `hello` / `analyze` / `fetch_summary` / `tcp_exchange`
+- `src/text/`: `text.mbt` and `moon.pkg`, string concatenation and Unicode analysis
+- `src/fetch/`: `fetch.mbt` and `moon.pkg`, imports `env.fetch` and returns response summaries
+- `src/tcp/`: `tcp.mbt` and `moon.pkg` — imports `env.tcp` and returns a TCP response summary
+
+**Worker Host Layer (`src/worker/`)**
+
+- `src/worker/index.js`: `workerd` entry point and HTTP routing
+- `src/worker/wasm.js`: instantiates the Wasm module and wraps `fetch` / `tcp` with JSPI
+- `src/worker/tcp.js`: read/write implementation over `cloudflare:sockets` `connect()`
+- `src/worker/upstream.js`: upstream Worker with a `scheduler.wait()` delay
+
+**Configuration and Scripts (root directory and `lib/`)**
+
+- `workerd.capnp`: standalone local `workerd` configuration
+- `moon.mod`, `package.json`: MoonBit module and Bun dependency manifests
+- `build.js` / `lib/build.js`: compiles MoonBit, applies `moon-wasm-opt` compression, and reports Brotli size statistics
+- `test.js` / `lib/wasm.js` / `lib/cases.js` / `lib/check.js`: static import checks and `workerd` integration tests
+- `dev.js` / `lib/workerd.js` / `lib/tcp-server.js`: launches a local `workerd` and a TCP echo service
+- `dist.js` / `lib/cloudflare.js`: uploads the Worker via the Cloudflare API and runs live verification
+
+### Toolchain Versions
+
+| Tool | Version |
+| --- | --- |
+| MoonBit | `moon 0.1.20261207` / `moonc v1.0.0-rc2+ca74ebe6d` |
+| workerd | `workerd 2026-12-16` / `V8 16.0.141.12` (`workerd@1.20261216.1`) |
+| Bun | `1.4.5` |
+
+## 4. Step-by-Step Walkthrough
+
+### Step 1: Get It Running
+
+After installing dependencies, run `./test.js` to confirm that MoonBit, Bun, and `workerd` on your machine all work together correctly:
+
+```sh
+bun install
+./test.js
+```
+
+Once the tests pass, the output looks like this:
+
+```text
+PASSED moon-build-release-wasm-opt: 6.2 KB -> 4.0 KB (saved 2.2 KB, 35.9%), br=1.8 KB
+PASSED wasm-js-string-builtins-imports
+PASSED workerd-start
+PASSED http-root
+PASSED http-hello-unicode-string
+PASSED http-echo-post-body
+PASSED string-analyze-builtins
+PASSED string-analyze-empty
+PASSED async-fetch-jspi
+PASSED tcp-connect-local
+PASSED http-not-found
+PASSED http-method-not-allowed
+
+SUMMARY passed=12 failed=0 skipped=0
+```
+
+To manually hit individual routes, run `./dev.js` to start the local service. It listens on both `127.0.0.1:8787` (HTTP) and `127.0.0.1:19999` (TCP echo):
+
+```sh
+./dev.js
+```
+
+You can then verify the endpoints with `curl`:
+
+```sh
+# Runtime, exported functions, and JSPI support status
+curl http://127.0.0.1:8787/
+
+# Pass a Chinese argument and get back a greeting string
+curl 'http://127.0.0.1:8787/hello?name=MoonBit%20%E4%BD%A0%E5%A5%BD'
+
+# String analysis mixing ASCII, Chinese, and Emoji
+curl 'http://127.0.0.1:8787/analyze?text=Hello%20%E4%B8%96%E7%95%8C%20%F0%9F%91%8B'
+
+# POST multiline text round-trip
+curl -X POST --data-binary 'line1
+Hello 👋' http://127.0.0.1:8787/echo
+
+# Async request to the upstream delay endpoint via JSPI
+curl 'http://127.0.0.1:8787/fetch'
+
+# Request the local TCP echo service on port 19999 via JSPI and connect()
+curl 'http://127.0.0.1:8787/tcp'
+
+# Send a raw HTTP/1.0 request to example.com:80 over TCP
+curl 'http://127.0.0.1:8787/tcp?host=example.com&port=80&message=GET%20%2F%20HTTP%2F1.0%0D%0AHost%3A%20example.com%0D%0A%0D%0A'
+```
+
+The repository code is also deployed at <https://mooncf-app.5kk.workers.dev/> — simply replace `http://127.0.0.1:8787` in the commands above with the live URL to access it directly (see Step 4 for TCP limitations in production).
+
+### Step 2: Zero-Copy Strings (JS String Builtins)
+
+Without JS String Builtins, string exchanges between JS and Wasm require encoding conversion and copying through linear memory. With this feature enabled, MoonBit's `String` maps directly to V8's native JS string references, so function arguments, return values, and string concatenation no longer copy through linear memory.
+
+The root package configuration file `src/moon.pkg` is as follows:
+
+```moonbit
+pkgtype(kind: "foreign_library")
+
+import {
+  "mooncf/src/text" @text,
+  "mooncf/src/fetch" @fetch,
+  "mooncf/src/tcp" @tcp,
+}
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "wasm:js/string-constants",
+    },
+  },
+)
+```
+
+`foreign_library` indicates the root package is compiled as a library module for the host to call. The sub-packages `src/text/moon.pkg`, `src/fetch/moon.pkg`, and `src/tcp/moon.pkg` are declared as `pkgtype(kind: "library")` and share the same `wasm-gc` linking options.
+
+`src/app.mbt` uses `#export_name(...)` to export entry functions, and `src/text/text.mbt` uses standard string methods directly:
+
+```moonbit
+///|
+pub fn hello(name : String) -> String {
+  "Hello, " + name + "! 👋"
+}
+
+///|
+pub fn analyze(text : String) -> String {
+  let code_units = text.length()
+  let code_points = text.char_length()
+  let first = match text.get_char(0) {
+    Some(c) => c.to_string()
+    None => "<empty>"
+  }
+  let prefix = text.clamped_view(start=0, end=3).to_owned()
+  let reversed = text.rev()
+  "code_units=" +
+  code_units.to_string() +
+  "|code_points=" +
+  code_points.to_string() +
+  "|first=" +
+  first +
+  "|prefix=" +
+  prefix +
+  "|reversed=" +
+  reversed
+}
+```
+
+When `"Hello 世界 👋"` is passed in, `/analyze` returns `code_units=11|code_points=10|first=H|prefix=Hel|reversed=👋 界世 olleH`. The emoji `👋` occupies 2 UTF-16 code units, so `length()` is `11`; `char_length()`, which counts Unicode code points, is `10`; and `rev()` does not break surrogate pairs.
+
+On the host side, the compatibility flag must be enabled in `workerd.capnp`:
+
+```capnp
+compatibilityDate = "2026-12-01",
+compatibilityFlags = ["wasm_esm_integration_builtins"],
+```
+
+Without this flag, `workerd` treats `wasm:js-string` as a regular import lookup, causing instantiation to fail.
+
+Parsing `_build/mooncf.wasm` with `lib/wasm.js` reveals all static imports:
+
+```text
+env.fetch
+env.tcp
+wasm:js-string: length, charCodeAt, concat, fromCodePoint, fromCharCodeArray
+wasm:js/string-constants: 18 string-constant globals
+```
+
+When `GET /` is accessed at runtime in `workerd`, `WebAssembly.Module.imports()` returns only `env`, because the builtins and string constants are already provided directly by the embedder.
+
+### Step 3: Asynchronous `fetch` (JSPI)
+
+`moonbitlang/core/async` currently has no `wasm-gc` event-loop implementation; calling `@async.sleep` directly throws `sleep() is unimplemented on WASM backend`. This project uses JSPI to hook into async I/O: the MoonBit side keeps synchronous function signatures, and V8 suspends and resumes the Wasm call stack during waits.
+
+First, declare the host import function `env.fetch` in `src/fetch/fetch.mbt` according to the synchronous signature:
+
+```moonbit
+///|
+fn host_fetch(path : String) -> String = "env" "fetch"
+
+///|
+pub fn summarize(path : String) -> String {
+  let body = host_fetch(path)
+  let size = body.length()
+  let preview = body.clamped_view(start=0, end=32).to_owned()
+  "moonbit-fetched(" + preview + ") size=" + size.to_string()
+}
+```
+
+Next, set up the JSPI wrapping on both sides in `src/worker/wasm.js`: wrap async imports with `WebAssembly.Suspending`, and export the async entry point with `WebAssembly.promising` as a function returning a `Promise`:
+
+```js
+const imports = {
+  env: {
+    fetch: new WebAssembly.Suspending(async (path) => {
+      const response = await env.UPSTREAM.fetch(new Request("http://upstream" + path));
+      return await response.text();
+    }),
+    tcp: new WebAssembly.Suspending(async (host, port, request) => {
+      try {
+        return await tcpExchange(host, port, request);
+      } catch (error) {
+        return "TCP_ERROR: " + String(error?.message ?? error);
+      }
+    }),
+  },
+};
+const instance = new WebAssembly.Instance(wasmModule, imports);
+const ex = instance.exports;
+return {
+  hello: ex.hello,
+  analyze: ex.analyze,
+  fetchSummary: WebAssembly.promising(ex.fetch_summary),
+  tcpExchange: WebAssembly.promising(ex.tcp_exchange),
+};
+```
+
+To verify the suspension and resumption process, `src/worker/upstream.js` uses `await scheduler.wait(ms)` to create a real async delay:
+
+```js
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname !== "/delay") {
+      return Response.json({ error: "not_found" }, { status: 404 });
+    }
+    const ms = Number(url.searchParams.get("ms") ?? 200);
+    const body = url.searchParams.get("text") ?? "upstream ok";
+    await scheduler.wait(ms);
+    return new Response(body, {
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  },
+};
+```
+
+When requesting `/fetch?path=/delay?ms=300&text=...`, V8 enters Wasm via `fetchSummary` and calls `host_fetch`; hitting the `Suspending` import, it suspends the current stack frame. Once `upstream.js` responds, V8 resumes the stack frame, continues executing `summarize`, and ultimately fulfills the `Promise`.
+
+### Step 4: Native TCP (`cloudflare:sockets`)
+
+Outbound TCP reuses the same JSPI mechanism. `src/tcp/tcp.mbt` declares the `host_tcp` import and returns a summary by truncating to the first 64 characters:
+
+```moonbit
+///|
+fn host_tcp(host : String, port : Int32, request : String) -> String = "env" "tcp"
+
+///|
+pub fn exchange(host : String, port : Int32, request : String) -> String {
+  let response = host_tcp(host, port, request)
+  let size = response.length()
+  let preview = response.clamped_view(start=0, end=64).to_owned()
+  "moonbit-tcp(" + preview + ") size=" + size.to_string()
+}
+```
+
+`src/worker/tcp.js` calls Cloudflare Workers' `connect()` to establish a connection and read/write stream data, with a per-read limit of `MAX_BYTES = 65536`; it closes the socket in the `finally` block when done:
+
+```js
+import { connect } from "cloudflare:sockets";
+
+const socket = connect({ hostname: host, port }, { secureTransport: "off" });
+try {
+  await socket.opened;
+  const writer = socket.writable.getWriter();
+  await writer.write(encoder.encode(request));
+  const reader = socket.readable.getReader();
+  ...
+} finally {
+  socket.close();
+}
+```
+
+`src/worker/wasm.js` wraps `tcpExchange` in a `try/catch`; on a connection error it returns `"TCP_ERROR: <error message>"` to MoonBit.
+
+Local execution requires allowing `workerd` to access the local loopback and network. The `workerd.capnp` config defines the `internet` service:
+
+```capnp
+( name = "internet",
+  network = (
+    allow = ["public", "private", "local"],
+  )
+)
+```
+
+The accompanying `lib/tcp-server.js` listens on `127.0.0.1:19999`, writes back `"echo:" + payload` upon receiving data, and closes the connection. All `/tcp` tests pass under a standalone local `workerd` instance; however, the current test account's `connect()` call on Cloudflare's live platform returns `TCP_ERROR: proxy request failed`, so `./dist.js` skips live TCP validation by default. Force it to run with `CF_TEST_TCP=1 ./dist.js`.
+
+### Step 5: Size Optimization (`moon-wasm-opt`)
+
+`lib/build.js` invokes `moon-wasm-opt` (Binaryen 125), bundled with the MoonBit toolchain, for a secondary optimization pass after the `release` build:
+
+| Stage | Size |
+| --- | --- |
+| debug | `14.9 KB` |
+| release | `6.2 KB` |
+| `release` + `moon-wasm-opt` | `4.0 KB` (reduced by 2.2 KB, a 35.9% decrease) |
+| After Brotli compression | `1.8 KB` |
+
+The command used is as follows:
+
+```sh
+moon build --target wasm-gc --release
+moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
+  --enable-gc --enable-reference-types --enable-multivalue \
+  -O4 --converge --strip-debug --strip-producers --strip-target-features \
+  -o _build/mooncf.wasm
+```
+
+The parameters fall into three groups:
+
+- `--enable-gc --enable-reference-types --enable-multivalue`: enables WasmGC, reference types, and multi-value return support.
+- `-O4 --converge`: applies the highest optimization level and iterates until the output size stabilizes.
+- `--strip-debug --strip-producers --strip-target-features`: removes debug information and non-runtime metadata sections.
+
+Two categories of passes must not be enabled: `--gto` / `--remove-unused-types` / `--type-merging` require the `--closed-world` assumption and would break library modules that carry host `imports`; `--minify-imports` renames import symbols and would break the module and built-in binding conventions used by `workerd`.
+
+### Step 6: Routing, Testing, and Deployment
+
+#### HTTP Routing
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/` | Runtime, Wasm exports, and JSPI support information |
+| `GET` | `/hello?name=World` | Passes a string into MoonBit, which concatenates a greeting and returns it |
+| `GET` | `/analyze?text=Hello%20世界%20👋` | UTF-16 length, code point count, first character, first 3 characters, and reversed result |
+| `POST` | `/echo` | Echoes the request body string back (non-POST returns `405`) |
+| `GET` | `/fetch?path=/delay?ms=250&text=...` | MoonBit calls the upstream `UPSTREAM.fetch` via JSPI |
+| `GET` | `/tcp?host=127.0.0.1&port=19999&message=hello%20tcp` | MoonBit calls `cloudflare:sockets` via JSPI |
+| Other | Any other path | Returns `404` `{ error: "not_found" }` |
+
+#### Automated Testing and Deployment
+
+`./test.js` performs three verification steps in sequence: build and verify size reduction, statically check the five `wasm:js-string` exports and the `wasm:js/string-constants` constants, then start `workerd` along with a local TCP echo service and run all HTTP/JSPI/TCP test cases in `lib/cases.js`.
+
+Live deployment is handled by `./dist.js` and `lib/cloudflare.js` calling the Cloudflare Workers REST API v4 directly, with no need to install `wrangler`. Before deploying, export `CF_ID` and `CF_TOKEN` in `~/.config/token/cf.js` (or specify a path via `CF_CONFIG`):
+
+```js
+export const CF_ID = "Cloudflare Account ID";
+export const CF_TOKEN = "An API Token with Workers editing permissions";
+```
+
+After running `./dist.js`, the script recompiles and optimizes the `.wasm`, uploads `mooncf-upstream` and `mooncf-app` and binds them to `UPSTREAM`, enables their `workers.dev` subdomains, and then runs `onlineCases` validation against the live addresses.
+
+#### Common Commands
+
+| Command | Description |
+| --- | --- |
+| `bun install` | Install dependencies (including `workerd`) |
+| `./build.js` | Build, optimize, and output the `.wasm` and Brotli sizes |
+| `./test.js` | Run build, static imports, and local integration tests |
+| `./dev.js` | Start a local `workerd` instance (`127.0.0.1:8787`) and a TCP echo service (`127.0.0.1:19999`) |
+| `./dist.js` | Deploy to Cloudflare and run online validation |
+| `CF_TEST_TCP=1 ./dist.js` | Deploy and force the online TCP validation to run |
+
+## 5. Next Steps
+
+The current project has validated the collaboration between `wasm-gc`, JS String Builtins, JSPI, and `cloudflare:sockets`. The next step is to extend this capability into standalone PostgreSQL and Redis client libraries:
+
+1. **Byte Stream Transport Layer (`mooncf/socket`)**: Transform the current single text request into a long-lived binary byte-stream (using `Bytes` / `Uint8Array`) read/write bridge, supporting `secureTransport: "off" | "on" | "starttls"`, `socket.startTls()` upgrade, and timeout handling.
+2. **Redis Client (`mooncf/redis`)**: Implement RESP2 / RESP3 stream parsing and encoding in pure MoonBit, supporting `AUTH` / `HELLO`, common KV/Hash/List/ZSet commands, Pipelines, and `MULTI` / `EXEC`.
+3. **PostgreSQL Client (`mooncf/pg`)**: Implement Wire Protocol v3 in pure MoonBit, including `SSLRequest`, `StartupMessage`, Cleartext / MD5 / SCRAM-SHA-256 authentication, Simple/Extended Query parameterized queries, transactions, and common type decoding.
+
+## 6. References
+
+- [MoonBit Official Blog: JS String Builtins Support Notes](https://www.moonbitlang.com/blog/js-string-builtins)
+- [MoonBit Official Documentation](https://docs.moonbitlang.com/en/latest/index.html)
+- [WebAssembly GC Proposal Repository](https://github.com/WebAssembly/gc)
+- [WebAssembly JS String Builtins Proposal](https://github.com/WebAssembly/js-string-builtins)
+- [WebAssembly JavaScript Promise Integration (JSPI) Proposal](https://github.com/WebAssembly/js-promise-integration)
+- [V8 Official Blog: Introducing the WebAssembly JSPI API](https://v8.dev/blog/jspi)
+- [Cloudflare workerd Open-Source Repository](https://github.com/cloudflare/workerd)
+- [Cloudflare Workers Documentation: TCP Sockets (`cloudflare:sockets`)](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/)
+- [Cloudflare Workers Documentation: Compatibility Flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
+- [mooncf Live Demo](https://mooncf-app.5kk.workers.dev/)

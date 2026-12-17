@@ -89,6 +89,18 @@ const route = async (request, env, url) => {
       );
       return json({ host, port, key, output, elapsed_ms });
     }
+    case "/pg": {
+      const host = url.searchParams.get("host") ?? "127.0.0.1",
+        port = Number(url.searchParams.get("port") ?? 5432),
+        database = url.searchParams.get("database") ?? "demo",
+        user = url.searchParams.get("user") ?? "demo",
+        password = url.searchParams.get("password") ?? "local-secret",
+        tls_mode = Number(url.searchParams.get("tls") ?? 0);
+      const { output, elapsed_ms } = await timed(() =>
+        ex.pgDemo(host, port, database, user, password, tls_mode),
+      );
+      return json({ host, port, database, tls_mode, output, elapsed_ms });
+    }
     default:
       return json({ error: "not_found", path: url.pathname }, 404);
   }

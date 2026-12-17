@@ -6,6 +6,8 @@ import {
   "mooncf/src/tcp" @tcp,
   "mooncf/src/rt" @rt,
   "mooncf/src/valkey" @valkey,
+  "mooncf/src/pg" @pg,
+  "mooncf/src/socket" @socket,
 }
 
 options(

@@ -15,6 +15,7 @@ const config :Workerd.Config = (
           (name = "tcp.js", esModule = embed "src/worker/tcp.js"),
           (name = "bytes.js", esModule = embed "src/worker/bytes.js"),
           (name = "socket.js", esModule = embed "src/worker/socket.js"),
+          (name = "crypto.js", esModule = embed "src/worker/crypto.js"),
           (name = "mooncf.wasm", wasm = embed "_build/mooncf.wasm")
         ],
         bindings = [
