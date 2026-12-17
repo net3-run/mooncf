@@ -14,7 +14,7 @@
 | 08 | [Valkey 核心 KV 命令](../done/08-valkey-kv.md) | 已完成 |
 | 09 | [Valkey Hash/List/Set/ZSet 命令](../done/09-valkey-collections.md) | 已完成 |
 | 10 | [Valkey Pipeline 与事务](../done/10-valkey-pipeline.md) | 已完成 |
-| 11 | [Valkey 命令生成脚本 `tool/gen_valkey.mjs`](11-tool-valkey.md) | 待办 |
+| 11 | [Valkey 命令生成脚本 `tool/gen_valkey.mjs`](../done/11-tool-valkey.md) | 已完成 |
 | 12 | [PG 帧解析与请求编码](12-pg-wire.md) | 待办 |
 | 13 | [PG 认证（Cleartext/MD5/SCRAM）](13-pg-auth.md) | 待办 |
 | 14 | [PG 响应解码与 OID 类型映射](14-pg-decode.md) | 待办 |
