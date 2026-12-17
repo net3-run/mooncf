@@ -56,7 +56,7 @@ pub fn float(value : Double) -> Arg {
 pub fn Resp::as_text(self : Resp) -> String? {
   match self {
     Simple(s) | Error(s) | Big(s) => Some(s)
-    Bulk(b) | BlobError(b) => Some(@utf8.decode_lossy(b))
+    Bulk(b) | BlobError(b) | Verbatim(_, b) => Some(@utf8.decode_lossy(b))
     _ => None
   }
 }

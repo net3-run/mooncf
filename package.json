@@ -1,6 +1,6 @@
 {
   "name": "mooncf",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "private": true,
   "description": "Cloudflare Workers MoonBit toolkit: cfpg PostgreSQL Wire v3, cfvk Valkey RESP3, cfcore shared runtime/socket/crypto, and version probe worker",

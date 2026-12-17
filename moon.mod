@@ -1,6 +1,6 @@
 name = "3tieto/mooncf"
 
-version = "0.3.0"
+version = "0.3.1"
 
 readme = "README.md"
 
@@ -15,5 +15,5 @@ preferred_target = "wasm-gc"
 import {
   "3tieto/cfcore@0.2.0",
   "3tieto/cfpg@0.2.0",
-  "3tieto/cfvk@0.2.0",
+  "3tieto/cfvk@0.2.1",
 }

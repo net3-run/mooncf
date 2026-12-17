@@ -144,3 +144,10 @@ test "decode error frames" {
   // truncated $5 frame simply needs more bytes, no error
   assert_eq(messages[4], "no error")
 }
+
+///|
+test "verbatim reply supports as_text" {
+  let values = @cfvk.decode_all(b"=24\r\ntxt:redis_version:8.8.0\n\r\n")
+  assert_eq(values.length(), 1)
+  assert_eq(values[0].as_text(), Some("redis_version:8.8.0\n"))
+}

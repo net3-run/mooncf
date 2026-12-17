@@ -427,7 +427,7 @@ moon-wasm-opt _build/wasm-gc/release/build/src/src.wasm \
 
 #### 自动化测试与发布
 
-`./test.js` 会完成构建与体积校验、`wasm:js-string` 静态检查、`moon check --target wasm-gc --deny-warn` 零警告检查、54 项 MoonBit 单元测试、字节桥测试、两份生成文件的漂移检查与首页 `workerd` 测试（当前共 10 项检查）。`./dist.js` 负责线上部署并用真实 PostgreSQL 与 Valkey 校验首页。
+`./test.js` 会完成构建与体积校验、`wasm:js-string` 静态检查、`moon check --target wasm-gc --deny-warn` 零警告检查、55 项 MoonBit 单元测试、字节桥测试、两份生成文件的漂移检查与首页 `workerd` 测试（当前共 10 项检查）。`./dist.js` 负责线上部署并用真实 PostgreSQL 与 Valkey 校验首页。
 
 线上部署由 `./dist.js` 与 `lib/cloudflare.js` 直接调用 Cloudflare Workers REST API v4 完成，不需要安装 `wrangler`。部署前在 `~/.config/token/cf.js`（或通过 `CF_CONFIG` 指定路径）导出 `CF_ID` 与 `CF_TOKEN`：
 
@@ -497,7 +497,7 @@ import {
 - `cfpg`：https://mooncakes.io/docs/3tieto/cfpg
 - `cfvk`：https://mooncakes.io/docs/3tieto/cfvk
 - `cfcore`：https://mooncakes.io/docs/3tieto/cfcore
-- 演示模块 `mooncf`（0.3.0）：https://mooncakes.io/docs/3tieto/mooncf
+- 演示模块 `mooncf`（0.3.1）：https://mooncakes.io/docs/3tieto/mooncf
 - 演示 Worker：https://mooncf-app.5kk.workers.dev
 
 | 模块 / 包 | 职责 |
@@ -593,7 +593,7 @@ bun tool/gen_pg_types.mjs          # 生成 cfpg/type_generated.mbt
 bun tool/gen_valkey.mjs --check    # 检查生成文件是否同步
 ```
 
-`./test.js` 现在包含 release 构建、wasm-opt 压缩、wasm 静态 imports 检查、`moon check --target wasm-gc --deny-warn`（零警告检查）、54 项 MoonBit 单元测试、字节桥测试、生成文件漂移检查，以及 `workerd` 首页版本接口测试。
+`./test.js` 现在包含 release 构建、wasm-opt 压缩、wasm 静态 imports 检查、`moon check --target wasm-gc --deny-warn`（零警告检查）、55 项 MoonBit 单元测试、字节桥测试、生成文件漂移检查，以及 `workerd` 首页版本接口测试。
 
 当前演示 wasm 经 `moon-wasm-opt` 优化后约 89.2 KB（Brotli 36.5 KB），包含 PostgreSQL Wire v3（含 SCRAM 与 MD5）、RESP3 客户端与首页版本检测导出。
 
