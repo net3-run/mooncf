@@ -58,6 +58,26 @@ if (build_ok) {
   record("wasm-js-string-builtins-imports", "skipped", "build failed");
 }
 
+console.log("== unit ==");
+const unit_checks = [
+  ["moon-unit-tests", "moon", ["test", "--target", "wasm-gc"]],
+  ["bytes-bridge-tests", "bun", ["test", "test/bytes.test.js"]],
+  ["tool-valkey-generated-check", "bun", ["tool/gen_valkey.mjs", "--check"]],
+  ["tool-pg-types-generated-check", "bun", ["tool/gen_pg_types.mjs", "--check"]],
+];
+for (const [name, cmd, cmd_args] of unit_checks) {
+  try {
+    const result = await capture(cmd, cmd_args);
+    assert(result.exit_code === 0, (result.stdout + result.stderr).slice(-1200));
+    const summary = (result.stdout + result.stderr)
+      .split("\n")
+      .find((line) => /Total tests:|pass\b|up to date/.test(line));
+    record(name, "passed", summary?.trim() ?? "");
+  } catch (error) {
+    record(name, "failed", String(error?.message ?? error));
+  }
+}
+
 console.log("== workerd ==");
 const case_li = localCases(BASE);
 if (!build_ok || !static_imports_ok) {

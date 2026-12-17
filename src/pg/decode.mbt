@@ -64,6 +64,11 @@ pub struct ResultSet {
 }
 
 ///|
+pub fn ResultSet::empty(command_tag~ : String = "") -> ResultSet {
+  { columns: [], rows: [], command_tag, }
+}
+
+///|
 pub struct PgError {
   severity : String
   code : String
