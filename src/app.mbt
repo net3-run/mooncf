@@ -77,3 +77,69 @@ pub fn valkey_kv_demo(host : String, port : Int32, key : String) -> String {
     }
   })
 }
+
+///|
+#export_name("valkey_collections_demo")
+pub fn valkey_collections_demo(host : String, port : Int32, key : String) -> String {
+  @rt.run_noraise(() => {
+    let client = @valkey.connect(host, port=port, timeout_ms=3000) catch {
+      @valkey.ValkeyError(msg) => return "VALKEY_ERROR: " + msg
+    }
+    defer client.close()
+    try {
+      let _ = @valkey.del(client, [key, key + ":h", key + ":l", key + ":s", key + ":z"])
+      let hset = @valkey.hset(client, key + ":h", [("f1", "v1"), ("f2", "v2")])
+      let hget = @valkey.hget(client, key + ":h", "f1") catch { _ => None }
+      let all = @valkey.hgetall(client, key + ":h")
+      let hinc = @valkey.hincrby(client, key + ":h", "n", 3L)
+      let hlen = @valkey.hlen(client, key + ":h")
+      let _ = @valkey.rpush(client, key + ":l", ["a", "b", "c"])
+      let range = @valkey.lrange(client, key + ":l", 0L, -1L)
+      let popped = @valkey.lpop(client, key + ":l") catch { _ => None }
+      let llen = @valkey.llen(client, key + ":l")
+      let sadd = @valkey.sadd(client, key + ":s", ["x", "y", "x"])
+      let ismem = @valkey.sismember(client, key + ":s", "x")
+      let members = @valkey.smembers(client, key + ":s")
+      let scard = @valkey.scard(client, key + ":s")
+      let zadd = @valkey.zadd(client, key + ":z", [(1.5, "one"), (2.5, "two")])
+      let zr = @valkey.zrange(client, key + ":z", 0L, -1L)
+      let zws = @valkey.zrange_with_scores(client, key + ":z", 0L, -1L)
+      let zscore = @valkey.zscore(client, key + ":z", "two") catch { _ => None }
+      let zcard = @valkey.zcard(client, key + ":z")
+      let zr_text : Array[String] = []
+      for pair in zws {
+        zr_text.push(pair.0 + "=" + pair.1.to_string())
+      }
+      let scan = @valkey.scan(client, "0", pattern=Some(key + ":*"))
+      let (scan_cursor, scan_keys) = scan
+      let _ = @valkey.hset(client, key + ":h", [("f2", "v2b")])
+      let _ = @valkey.hexists(client, key + ":h", "f2")
+      let _ = @valkey.hdel(client, key + ":h", ["f2"])
+      let _ = @valkey.hvals(client, key + ":h")
+      let _ = @valkey.srem(client, key + ":s", ["y"])
+      let _ = @valkey.zrem(client, key + ":z", ["one"])
+      let scan_rounds = scan_keys.length()
+      "hset=" + hset.to_string() +
+      "|hget=" + (match hget { Some(v) => v; None => "<nil>" }) +
+      "|hgetall=" + all.get("f1").unwrap_or("<nil>") + "," + all.get("f2").unwrap_or("<nil>") +
+      "|hinc=" + hinc.to_string() +
+      "|hlen=" + hlen.to_string() +
+      "|lrange=" + range.join(",") +
+      "|lpop=" + (match popped { Some(v) => v; None => "<nil>" }) +
+      "|llen=" + llen.to_string() +
+      "|sadd=" + sadd.to_string() +
+      "|sismember=" + ismem.to_string() +
+      "|smembers_n=" + members.length().to_string() +
+      "|scard=" + scard.to_string() +
+      "|zadd=" + zadd.to_string() +
+      "|zrange=" + zr.join(",") +
+      "|zws=" + zr_text.join(",") +
+      "|zscore=" + (match zscore { Some(v) => v.to_string(); None => "<nil>" }) +
+      "|zcard=" + zcard.to_string() +
+      "|scan_cursor=" + scan_cursor +
+      "|scan_keys=" + scan_rounds.to_string()
+    } catch {
+      @valkey.ValkeyError(msg) => "VALKEY_ERROR: " + msg
+    }
+  })
+}

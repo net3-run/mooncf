@@ -71,6 +71,15 @@ const route = async (request, env, url) => {
       const { output, elapsed_ms } = await timed(() => ex.valkeyKvDemo(host, port, key));
       return json({ host, port, key, output, elapsed_ms });
     }
+    case "/valkey-collections": {
+      const host = url.searchParams.get("host") ?? "127.0.0.1",
+        port = Number(url.searchParams.get("port") ?? 6379),
+        key = url.searchParams.get("key") ?? "mooncf:coll";
+      const { output, elapsed_ms } = await timed(() =>
+        ex.valkeyCollectionsDemo(host, port, key),
+      );
+      return json({ host, port, key, output, elapsed_ms });
+    }
     default:
       return json({ error: "not_found", path: url.pathname }, 404);
   }
