@@ -9,4 +9,6 @@ preferred_target = "wasm-gc"
 
 import {
   "3tieto/cfcore@0.1.0",
+  "3tieto/cfpg@0.1.0",
+  "3tieto/cfvk@0.1.0",
 }

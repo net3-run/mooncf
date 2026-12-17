@@ -1,0 +1,428 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "3tieto/cfvk"
+
+import {
+  "3tieto/cfcore/socket",
+}
+
+// Values
+pub const CMD_APPEND : String = "APPEND"
+
+pub const CMD_DECR : String = "DECR"
+
+pub const CMD_DECRBY : String = "DECRBY"
+
+pub const CMD_DEL : String = "DEL"
+
+pub const CMD_DISCARD : String = "DISCARD"
+
+pub const CMD_ECHO : String = "ECHO"
+
+pub const CMD_EXEC : String = "EXEC"
+
+pub const CMD_EXISTS : String = "EXISTS"
+
+pub const CMD_EXPIRE : String = "EXPIRE"
+
+pub const CMD_GET : String = "GET"
+
+pub const CMD_GETSET : String = "GETSET"
+
+pub const CMD_HDEL : String = "HDEL"
+
+pub const CMD_HELLO : String = "HELLO"
+
+pub const CMD_HEXISTS : String = "HEXISTS"
+
+pub const CMD_HGET : String = "HGET"
+
+pub const CMD_HGETALL : String = "HGETALL"
+
+pub const CMD_HINCRBY : String = "HINCRBY"
+
+pub const CMD_HLEN : String = "HLEN"
+
+pub const CMD_HSCAN : String = "HSCAN"
+
+pub const CMD_HSET : String = "HSET"
+
+pub const CMD_INCR : String = "INCR"
+
+pub const CMD_INCRBY : String = "INCRBY"
+
+pub const CMD_LLEN : String = "LLEN"
+
+pub const CMD_LPOP : String = "LPOP"
+
+pub const CMD_LPUSH : String = "LPUSH"
+
+pub const CMD_LRANGE : String = "LRANGE"
+
+pub const CMD_MGET : String = "MGET"
+
+pub const CMD_MSET : String = "MSET"
+
+pub const CMD_MULTI : String = "MULTI"
+
+pub const CMD_PEXPIRE : String = "PEXPIRE"
+
+pub const CMD_PING : String = "PING"
+
+pub const CMD_PTTL : String = "PTTL"
+
+pub const CMD_RPOP : String = "RPOP"
+
+pub const CMD_RPUSH : String = "RPUSH"
+
+pub const CMD_SADD : String = "SADD"
+
+pub const CMD_SCAN : String = "SCAN"
+
+pub const CMD_SCARD : String = "SCARD"
+
+pub const CMD_SELECT : String = "SELECT"
+
+pub const CMD_SET : String = "SET"
+
+pub const CMD_SETNX : String = "SETNX"
+
+pub const CMD_SISMEMBER : String = "SISMEMBER"
+
+pub const CMD_SMEMBERS : String = "SMEMBERS"
+
+pub const CMD_SREM : String = "SREM"
+
+pub const CMD_SSCAN : String = "SSCAN"
+
+pub const CMD_STRLEN : String = "STRLEN"
+
+pub const CMD_TTL : String = "TTL"
+
+pub const CMD_ZADD : String = "ZADD"
+
+pub const CMD_ZCARD : String = "ZCARD"
+
+pub const CMD_ZRANGE : String = "ZRANGE"
+
+pub const CMD_ZREM : String = "ZREM"
+
+pub const CMD_ZSCORE : String = "ZSCORE"
+
+pub async fn append(Client, String, String) -> Int64 raise ValkeyError
+
+pub fn args_append(String, String) -> Array[Arg]
+
+pub fn args_decr(String) -> Array[Arg]
+
+pub fn args_decrby(String, Int64) -> Array[Arg]
+
+pub fn args_del(Array[String]) -> Array[Arg]
+
+pub fn args_discard() -> Array[Arg]
+
+pub fn args_echo(String) -> Array[Arg]
+
+pub fn args_exec() -> Array[Arg]
+
+pub fn args_exists(Array[String]) -> Array[Arg]
+
+pub fn args_expire(String, Int64) -> Array[Arg]
+
+pub fn args_get(String) -> Array[Arg]
+
+pub fn args_getset(String, String) -> Array[Arg]
+
+pub fn args_hdel(String, Array[String]) -> Array[Arg]
+
+pub fn args_hello() -> Array[Arg]
+
+pub fn args_hexists(String, String) -> Array[Arg]
+
+pub fn args_hget(String, String) -> Array[Arg]
+
+pub fn args_hgetall(String) -> Array[Arg]
+
+pub fn args_hincrby(String, String, Int64) -> Array[Arg]
+
+pub fn args_hlen(String) -> Array[Arg]
+
+pub fn args_hscan(String, String) -> Array[Arg]
+
+pub fn args_hset(String, Array[(String, String)]) -> Array[Arg]
+
+pub fn args_incr(String) -> Array[Arg]
+
+pub fn args_incrby(String, Int64) -> Array[Arg]
+
+pub fn args_llen(String) -> Array[Arg]
+
+pub fn args_lpop(String) -> Array[Arg]
+
+pub fn args_lpush(String, Array[String]) -> Array[Arg]
+
+pub fn args_lrange(String, Int64, Int64) -> Array[Arg]
+
+pub fn args_mget(Array[String]) -> Array[Arg]
+
+pub fn args_mset(Array[(String, String)]) -> Array[Arg]
+
+pub fn args_multi() -> Array[Arg]
+
+pub fn args_pexpire(String, Int64) -> Array[Arg]
+
+pub fn args_ping() -> Array[Arg]
+
+pub fn args_pttl(String) -> Array[Arg]
+
+pub fn args_rpop(String) -> Array[Arg]
+
+pub fn args_rpush(String, Array[String]) -> Array[Arg]
+
+pub fn args_sadd(String, Array[String]) -> Array[Arg]
+
+pub fn args_scan(String) -> Array[Arg]
+
+pub fn args_scard(String) -> Array[Arg]
+
+pub fn args_select(Int64) -> Array[Arg]
+
+pub fn args_set(String, String) -> Array[Arg]
+
+pub fn args_setnx(String, String) -> Array[Arg]
+
+pub fn args_sismember(String, String) -> Array[Arg]
+
+pub fn args_smembers(String) -> Array[Arg]
+
+pub fn args_srem(String, Array[String]) -> Array[Arg]
+
+pub fn args_sscan(String, String) -> Array[Arg]
+
+pub fn args_strlen(String) -> Array[Arg]
+
+pub fn args_ttl(String) -> Array[Arg]
+
+pub fn args_zadd(String, Array[(Double, String)]) -> Array[Arg]
+
+pub fn args_zcard(String) -> Array[Arg]
+
+pub fn args_zrange(String, Int64, Int64) -> Array[Arg]
+
+pub fn args_zrem(String, Array[String]) -> Array[Arg]
+
+pub fn args_zscore(String, String) -> Array[Arg]
+
+pub fn bin(Bytes) -> Arg
+
+pub fn boolean(Bool) -> Arg
+
+pub let command_names : Array[(String, String)]
+
+pub async fn connect(String, port? : Int32, username? : String?, password? : String?, database? : Int32?, tls? : @socket.TlsMode, connect_timeout_ms? : Int32, timeout_ms? : Int32, client_name? : String?) -> Client raise ValkeyError
+
+pub fn decode_all(Bytes) -> Array[Resp] raise RespError
+
+pub async fn decr(Client, String) -> Int64 raise ValkeyError
+
+pub async fn decr_by(Client, String, Int64) -> Int64 raise ValkeyError
+
+pub async fn del(Client, Array[String]) -> Int64 raise ValkeyError
+
+pub async fn del_one(Client, String) -> Bool raise ValkeyError
+
+pub async fn discard(Client) -> Bool raise ValkeyError
+
+pub async fn echo(Client, String) -> String raise ValkeyError
+
+pub fn encode_command(Array[Arg]) -> Bytes
+
+pub fn encode_pipeline(Array[Array[Arg]]) -> Bytes
+
+pub fn encode_text_command(Array[String]) -> Bytes
+
+pub async fn exec(Client) -> Array[Resp]? raise ValkeyError
+
+pub async fn exists(Client, Array[String]) -> Int64 raise ValkeyError
+
+pub async fn expire(Client, String, Int64) -> Bool raise ValkeyError
+
+pub fn float(Double) -> Arg
+
+pub async fn get(Client, String) -> String? raise ValkeyError
+
+pub async fn get_bytes(Client, String) -> Bytes? raise ValkeyError
+
+pub async fn getset(Client, String, String) -> String? raise ValkeyError
+
+pub async fn hdel(Client, String, Array[String]) -> Int64 raise ValkeyError
+
+pub fn hello_args(username? : String?, password? : String?, client_name? : String?) -> Array[Arg]
+
+pub async fn hexists(Client, String, String) -> Bool raise ValkeyError
+
+pub async fn hget(Client, String, String) -> String? raise ValkeyError
+
+pub async fn hget_bytes(Client, String, String) -> Bytes? raise ValkeyError
+
+pub async fn hgetall(Client, String) -> Map[String, String] raise ValkeyError
+
+pub async fn hincrby(Client, String, String, Int64) -> Int64 raise ValkeyError
+
+pub async fn hkeys(Client, String) -> Array[String] raise ValkeyError
+
+pub async fn hlen(Client, String) -> Int64 raise ValkeyError
+
+pub async fn hscan(Client, String, String, pattern? : String?, count? : Int64?) -> (String, Map[String, String]) raise ValkeyError
+
+pub async fn hset(Client, String, Array[(String, String)]) -> Int64 raise ValkeyError
+
+pub async fn hset_one(Client, String, String, String) -> Bool raise ValkeyError
+
+pub async fn hvals(Client, String) -> Array[String] raise ValkeyError
+
+pub async fn incr(Client, String) -> Int64 raise ValkeyError
+
+pub async fn incr_by(Client, String, Int64) -> Int64 raise ValkeyError
+
+pub fn int(Int64) -> Arg
+
+pub async fn llen(Client, String) -> Int64 raise ValkeyError
+
+pub async fn lpop(Client, String) -> String? raise ValkeyError
+
+pub async fn lpush(Client, String, Array[String]) -> Int64 raise ValkeyError
+
+pub async fn lrange(Client, String, Int64, Int64) -> Array[String] raise ValkeyError
+
+pub async fn mget(Client, Array[String]) -> Array[String?] raise ValkeyError
+
+pub async fn mget_bytes(Client, Array[String]) -> Array[Bytes?] raise ValkeyError
+
+pub async fn mset(Client, Array[(String, String)]) -> Bool raise ValkeyError
+
+pub async fn multi(Client) -> Bool raise ValkeyError
+
+pub async fn pexpire(Client, String, Int64) -> Bool raise ValkeyError
+
+pub async fn ping(Client) -> String raise ValkeyError
+
+pub async fn pipeline(Client, Array[Array[Arg]]) -> Array[Resp] raise ValkeyError
+
+pub async fn pipeline_text(Client, Array[Array[String]]) -> Array[Resp] raise ValkeyError
+
+pub async fn pttl(Client, String) -> Int64 raise ValkeyError
+
+pub async fn rpop(Client, String) -> String? raise ValkeyError
+
+pub async fn rpush(Client, String, Array[String]) -> Int64 raise ValkeyError
+
+pub async fn sadd(Client, String, Array[String]) -> Int64 raise ValkeyError
+
+pub async fn scan(Client, String, pattern? : String?, count? : Int64?, type_? : String?) -> (String, Array[String]) raise ValkeyError
+
+pub async fn scan_all(Client, pattern? : String?, count? : Int64?, type_? : String?) -> Array[String] raise ValkeyError
+
+pub fn scan_args(String, pattern? : String?, count? : Int64?, type_? : String?) -> Array[Arg]
+
+pub async fn scard(Client, String) -> Int64 raise ValkeyError
+
+pub async fn set(Client, String, String, ex? : Int64?, px? : Int64?, nx? : Bool, xx? : Bool, keep_ttl? : Bool, get? : Bool) -> String? raise ValkeyError
+
+pub async fn set_bytes(Client, String, Bytes, ex? : Int64?, px? : Int64?, nx? : Bool, xx? : Bool, keep_ttl? : Bool, get? : Bool) -> String? raise ValkeyError
+
+pub async fn setnx(Client, String, String) -> Bool raise ValkeyError
+
+pub async fn sismember(Client, String, String) -> Bool raise ValkeyError
+
+pub async fn smembers(Client, String) -> Array[String] raise ValkeyError
+
+pub async fn srem(Client, String, Array[String]) -> Int64 raise ValkeyError
+
+pub async fn sscan(Client, String, String, pattern? : String?, count? : Int64?) -> (String, Array[String]) raise ValkeyError
+
+pub async fn strlen(Client, String) -> Int64 raise ValkeyError
+
+pub fn text(String) -> Arg
+
+pub async fn transaction(Client, Array[Array[Arg]]) -> Array[Resp] raise ValkeyError
+
+pub async fn ttl(Client, String) -> Int64 raise ValkeyError
+
+pub async fn zadd(Client, String, Array[(Double, String)]) -> Int64 raise ValkeyError
+
+pub async fn zcard(Client, String) -> Int64 raise ValkeyError
+
+pub async fn zincrby(Client, String, Double, String) -> Double raise ValkeyError
+
+pub async fn zrange(Client, String, Int64, Int64) -> Array[String] raise ValkeyError
+
+pub async fn zrange_with_scores(Client, String, Int64, Int64) -> Array[(String, Double)] raise ValkeyError
+
+pub async fn zrem(Client, String, Array[String]) -> Int64 raise ValkeyError
+
+pub async fn zscore(Client, String, String) -> Double? raise ValkeyError
+
+// Errors
+pub suberror RespError {
+  RespError(String)
+}
+pub fn RespError::message(Self) -> String
+
+pub suberror ValkeyError {
+  ValkeyError(String)
+}
+pub fn ValkeyError::message(Self) -> String
+
+// Types and methods
+pub enum Arg {
+  Text(String)
+  Bin(Bytes)
+  Int(Int64)
+  Bool(Bool)
+  Float(Double)
+}
+
+pub struct Client {
+  // private fields
+}
+pub fn Client::close(Self) -> Unit
+pub async fn Client::cmd(Self, Array[Arg]) -> Resp raise ValkeyError
+pub async fn Client::cmd_text(Self, Array[String]) -> Resp raise ValkeyError
+pub fn Client::is_closed(Self) -> Bool
+pub fn Client::send_encoded(Self, Bytes) -> Resp raise ValkeyError
+pub fn Client::send_pipeline_raw(Self, Bytes, Int32) -> Array[Resp] raise ValkeyError
+pub fn Client::take_pushes(Self) -> Array[Resp]
+
+pub struct Decoder {
+  // private fields
+}
+pub fn Decoder::Decoder() -> Self
+pub fn Decoder::feed(Self, BytesView) -> Array[Resp] raise RespError
+pub fn Decoder::pending_length(Self) -> Int32
+
+pub enum Resp {
+  Simple(String)
+  Bulk(Bytes)
+  Int(Int64)
+  Double(Double)
+  Bool(Bool)
+  Null
+  Array(Array[Resp])
+  Map(Array[(Resp, Resp)])
+  Set(Array[Resp])
+  Error(String)
+  BlobError(Bytes)
+  Verbatim(String, Bytes)
+  Push(Array[Resp])
+  Big(String)
+}
+pub fn Resp::as_bytes(Self) -> Bytes?
+pub fn Resp::as_int(Self) -> Int64?
+pub fn Resp::as_text(Self) -> String?
+pub fn Resp::error_message(Self) -> String?
+pub fn Resp::is_error(Self) -> Bool
+pub fn Resp::is_null(Self) -> Bool
+
+// Type aliases
+
+// Traits

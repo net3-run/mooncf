@@ -4,8 +4,8 @@ import {
   "3tieto/cfcore/rt" @rt,
   "3tieto/cfcore/socket" @socket,
   "3tieto/cfcore/codec" @codec,
-  "3tieto/mooncf/src/pg" @pg,
-  "3tieto/mooncf/src/valkey" @valkey,
+  "3tieto/cfpg" @pg,
+  "3tieto/cfvk" @valkey,
 }
 
 options(

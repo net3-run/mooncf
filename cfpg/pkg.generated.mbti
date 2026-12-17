@@ -1,0 +1,261 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "3tieto/cfpg"
+
+import {
+  "3tieto/cfcore/socket",
+}
+
+// Values
+pub const ERR_FIELD_CODE : Byte = 67
+
+pub const ERR_FIELD_COLUMN : Byte = 99
+
+pub const ERR_FIELD_CONSTRAINT : Byte = 110
+
+pub const ERR_FIELD_DETAIL : Byte = 68
+
+pub const ERR_FIELD_HINT : Byte = 72
+
+pub const ERR_FIELD_MESSAGE : Byte = 77
+
+pub const ERR_FIELD_SEVERITY : Byte = 83
+
+pub const ERR_FIELD_SEVERITY_NONLOCALIZED : Byte = 86
+
+pub const ERR_FIELD_TABLE : Byte = 116
+
+pub const HEADER_LEN : Int32 = 5
+
+pub const MAX_FRAME_LEN : Int32 = 0x3fffffff
+
+pub const OID_BOOL : Int32 = 16
+
+pub const OID_BPCHAR : Int32 = 1042
+
+pub const OID_BYTEA : Int32 = 17
+
+pub const OID_FLOAT4 : Int32 = 700
+
+pub const OID_FLOAT8 : Int32 = 701
+
+pub const OID_INT2 : Int32 = 21
+
+pub const OID_INT4 : Int32 = 23
+
+pub const OID_INT8 : Int32 = 20
+
+pub const OID_JSON : Int32 = 114
+
+pub const OID_JSONB : Int32 = 3802
+
+pub const OID_NUMERIC : Int32 = 1700
+
+pub const OID_OID : Int32 = 26
+
+pub const OID_TEXT : Int32 = 25
+
+pub const OID_TIMESTAMP : Int32 = 1114
+
+pub const OID_TIMESTAMPTZ : Int32 = 1184
+
+pub const OID_UUID : Int32 = 2950
+
+pub const OID_VARCHAR : Int32 = 1043
+
+pub const PROTOCOL_VERSION_3 : Int32 = 196608
+
+pub const SSL_REQUEST : Bytes = b"\x00\x00\x00\x08\x04\xd2\x16\x2f"
+
+pub fn affected_rows_from_tag(String) -> Int64
+
+pub fn boolean(Bool) -> PgParam
+
+pub fn bytes(Bytes) -> PgParam
+
+pub fn close_complete() -> Bytes
+
+pub async fn connect(String, port? : Int32, database~ : String, user? : String?, password? : String?, tls? : @socket.TlsMode, connect_timeout_ms? : Int32, timeout_ms? : Int32, application_name? : String?) -> PgClient raise PgClientError
+
+pub fn constant_time_compare(Bytes, Bytes) -> Bool
+
+pub fn describe_portal(name? : String) -> Bytes
+
+pub fn encode_extended(String, Array[PgParam]) -> Bytes
+
+pub fn encode_extended_simple(String) -> Bytes
+
+pub fn encode_frame(Byte, BytesView) -> Bytes
+
+pub fn execute(portal? : String, max_rows? : Int32) -> Bytes
+
+pub fn float(Double) -> PgParam
+
+pub fn int(Int64) -> PgParam
+
+pub fn md5_password_message(String, String, BytesView) -> Bytes
+
+pub fn parse_auth(Bytes) -> AuthMessage raise PgProtocolError
+
+pub fn parse_backend_key(Bytes) -> (Int32, Int32) raise PgProtocolError
+
+pub fn parse_command_complete(Bytes) -> String
+
+pub fn parse_data_row(Bytes, Array[Column], type_map? : Map[Int32, (Bytes) -> PgValue]?) -> Array[PgValue] raise PgProtocolError
+
+pub fn parse_data_row_count(Bytes) -> Int32 raise PgProtocolError
+
+pub fn parse_error(Bytes) -> PgError raise PgProtocolError
+
+pub fn parse_notice(Bytes) -> PgError raise PgProtocolError
+
+pub fn parse_notification(Bytes) -> (Int32, String, String) raise PgProtocolError
+
+pub fn parse_parameter_description(Bytes) -> Array[Int32] raise PgProtocolError
+
+pub fn parse_parameter_status(Bytes) -> (String, String) raise PgProtocolError
+
+pub fn parse_ready_for_query(Bytes) -> Byte raise PgProtocolError
+
+pub fn parse_row_description(Bytes) -> Array[Column] raise PgProtocolError
+
+pub fn password_message(String) -> Bytes
+
+pub fn sasl_final_response(String) -> Bytes
+
+pub fn sasl_initial_response(String) -> Bytes
+
+pub fn simple_query(String) -> Bytes
+
+pub fn ssl_request() -> Bytes
+
+pub fn startup(String, String, extra? : Array[(String, String)]) -> Bytes
+
+pub fn sync() -> Bytes
+
+pub fn text(String) -> PgParam
+
+pub let type_oid : Int32
+
+// Errors
+pub suberror PgClientError {
+  PgTransportError(String)
+  PgProtocolFailure(String)
+  PgAuthError(String)
+  PgServerError(PgError)
+}
+pub fn PgClientError::message(Self) -> String
+
+pub suberror PgProtocolError {
+  PgProtocolError(String)
+}
+pub fn PgProtocolError::message(Self) -> String
+
+// Types and methods
+pub(all) enum AuthMessage {
+  AuthOk
+  CleartextPassword
+  Md5Password(Bytes)
+  Sasl(Array[String])
+  SaslContinue(String)
+  SaslFinal(String)
+  OtherAuth(Int32)
+}
+
+pub struct Column {
+  name : String
+  table_oid : Int32
+  column_id : Int32
+  type_oid : Int32
+  type_size : Int32
+  type_modifier : Int32
+  format : Int32
+}
+
+pub struct Frame {
+  tag : Byte
+  payload : Bytes
+}
+
+pub struct FrameDecoder {
+  // private fields
+}
+pub fn FrameDecoder::FrameDecoder() -> Self
+pub fn FrameDecoder::feed(Self, BytesView) -> Array[Frame] raise PgProtocolError
+pub fn FrameDecoder::pending_length(Self) -> Int32
+
+pub struct PgClient {
+  // private fields
+}
+pub async fn PgClient::begin(Self) -> Unit raise PgClientError
+pub fn PgClient::close(Self) -> Unit
+pub async fn PgClient::commit(Self) -> Unit raise PgClientError
+pub async fn PgClient::exec(Self, String, params? : Array[PgParam]) -> Int64 raise PgClientError
+pub fn PgClient::in_transaction(Self) -> Bool
+pub fn PgClient::is_closed(Self) -> Bool
+pub async fn PgClient::query(Self, String, params? : Array[PgParam]) -> ResultSet raise PgClientError
+pub async fn PgClient::query_one(Self, String, params? : Array[PgParam]) -> Array[PgValue]? raise PgClientError
+pub async fn PgClient::query_scalar(Self, String, params? : Array[PgParam]) -> PgValue? raise PgClientError
+pub async fn PgClient::rollback(Self) -> Unit raise PgClientError
+pub fn PgClient::server_parameter(Self, String) -> String?
+pub fn PgClient::set_type_decoder(Self, Int32, (Bytes) -> PgValue) -> Unit
+pub fn PgClient::take_notices(Self) -> Array[PgError]
+pub fn PgClient::take_notifications(Self) -> Array[(Int32, String, String)]
+pub fn PgClient::transaction_status(Self) -> Byte
+
+pub struct PgError {
+  severity : String
+  code : String
+  message : String
+  detail : String?
+  hint : String?
+  constraint : String?
+  table : String?
+  column : String?
+}
+pub impl Show for PgError
+
+pub enum PgParam {
+  Null
+  Text(String)
+  Int(Int64)
+  Float(Double)
+  Bool(Bool)
+  Bytes(Bytes)
+}
+
+pub(all) enum PgValue {
+  Null
+  Bool(Bool)
+  Int(Int64)
+  Float(Double)
+  Text(String)
+  Bytes(Bytes)
+}
+pub fn PgValue::as_bool(Self) -> Bool?
+pub fn PgValue::as_bytes(Self) -> Bytes?
+pub fn PgValue::as_float(Self) -> Double?
+pub fn PgValue::as_int(Self) -> Int64?
+pub fn PgValue::as_text(Self) -> String?
+pub fn PgValue::is_null(Self) -> Bool
+
+pub struct ResultSet {
+  columns : Array[Column]
+  rows : Array[Array[PgValue]]
+  command_tag : String
+}
+pub fn ResultSet::column_index(Self, String) -> Int32?
+pub fn ResultSet::column_names(Self) -> Array[String]
+pub fn ResultSet::empty(command_tag? : String) -> Self
+pub fn ResultSet::get(Self, Int32, String) -> PgValue?
+pub fn ResultSet::row_count(Self) -> Int32
+
+pub struct ScramClient {
+  // private fields
+}
+pub fn ScramClient::reply(Self, String) -> Bytes raise PgProtocolError
+pub fn ScramClient::start(String) -> (Self, Bytes)
+pub fn ScramClient::verify(Self, String) -> Bool raise PgProtocolError
+
+// Type aliases
+
+// Traits

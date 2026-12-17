@@ -1,6 +1,6 @@
 ///|
 test "password message frame" {
-  assert_eq(@pg.password_message("secret"), b"p\x00\x00\x00\x0bsecret\x00")
+  assert_eq(@cfpg.password_message("secret"), b"p\x00\x00\x00\x0bsecret\x00")
 }
 
 ///|
@@ -12,14 +12,14 @@ test "md5 password message frame" {
   buf.write_bytesview(salt)
   let expected_outer = @crypto.md5_hex(buf.to_bytes())
   let expected = @utf8.encode("md5" + expected_outer + "\u{0}")
-  let frame = @pg.md5_password_message("secret", "user", salt)
+  let frame = @cfpg.md5_password_message("secret", "user", salt)
   assert_eq(frame[0], b'p')
   assert_eq(frame[5:frame.length()], expected)
 }
 
 ///|
 test "sasl initial response frame" {
-  let frame = @pg.sasl_initial_response("n,,n=,r=abc")
+  let frame = @cfpg.sasl_initial_response("n,,n=,r=abc")
   // p + len + "SCRAM-SHA-256\0" + int32(12) + "n,,n=,r=abc"
   assert_eq(frame[0], b'p')
   assert_eq(frame[5], b'S')

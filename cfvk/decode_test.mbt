@@ -1,23 +1,23 @@
 ///|
-fn render(r : @valkey.Resp) -> String {
+fn render(r : @cfvk.Resp) -> String {
   match r {
-    @valkey.Simple(s) => "+" + s
-    @valkey.Error(s) => "-" + s
-    @valkey.Int(i) => ":" + i.to_string()
-    @valkey.Big(s) => "(" + s
-    @valkey.Double(d) => "," + d.to_string()
-    @valkey.Bool(b) => "#" + (if b { "t" } else { "f" })
-    @valkey.Null => "_"
-    @valkey.Bulk(b) => {
+    @cfvk.Simple(s) => "+" + s
+    @cfvk.Error(s) => "-" + s
+    @cfvk.Int(i) => ":" + i.to_string()
+    @cfvk.Big(s) => "(" + s
+    @cfvk.Double(d) => "," + d.to_string()
+    @cfvk.Bool(b) => "#" + (if b { "t" } else { "f" })
+    @cfvk.Null => "_"
+    @cfvk.Bulk(b) => {
       let s = @utf8.decode_lossy(b)
       "$" + b.length().to_string() + ":" + s
     }
-    @valkey.BlobError(b) => "!" + @utf8.decode_lossy(b)
-    @valkey.Verbatim(enc, b) => "=" + enc + ":" + @utf8.decode_lossy(b)
-    @valkey.Array(items) => render_list("*", items)
-    @valkey.Set(items) => render_list("~", items)
-    @valkey.Push(items) => render_list(">", items)
-    @valkey.Map(pairs) => {
+    @cfvk.BlobError(b) => "!" + @utf8.decode_lossy(b)
+    @cfvk.Verbatim(enc, b) => "=" + enc + ":" + @utf8.decode_lossy(b)
+    @cfvk.Array(items) => render_list("*", items)
+    @cfvk.Set(items) => render_list("~", items)
+    @cfvk.Push(items) => render_list(">", items)
+    @cfvk.Map(pairs) => {
       let parts : Array[String] = []
       for (k, v) in pairs {
         parts.push(render(k) + "=>" + render(v))
@@ -28,7 +28,7 @@ fn render(r : @valkey.Resp) -> String {
 }
 
 ///|
-fn render_list(prefix : String, items : Array[@valkey.Resp]) -> String {
+fn render_list(prefix : String, items : Array[@cfvk.Resp]) -> String {
   let parts : Array[String] = []
   for item in items {
     parts.push(render(item))
@@ -38,7 +38,7 @@ fn render_list(prefix : String, items : Array[@valkey.Resp]) -> String {
 
 ///|
 fn decode_one(data : Bytes) -> String raise {
-  let values = @valkey.decode_all(data)
+  let values = @cfvk.decode_all(data)
   assert_eq(values.length(), 1)
   render(values[0])
 }
@@ -61,9 +61,9 @@ test "decode RESP3 bulk binary verbatim blob error" {
   assert_eq(decode_one(b"$5\r\nhello\r\n"), "$5:hello")
   assert_eq(decode_one(b"$-1\r\n"), "_")
   let raw = Bytes::from_array([b'$', b'3', b'\r', b'\n', b'\x00', b'\xff', b'a', b'\r', b'\n'])
-  let values = @valkey.decode_all(raw)
+  let values = @cfvk.decode_all(raw)
   match values[0] {
-    @valkey.Bulk(b) => {
+    @cfvk.Bulk(b) => {
       assert_eq(b.length(), 3)
       assert_eq(b[0].to_int(), 0)
       assert_eq(b[1].to_int(), 255)
@@ -87,7 +87,7 @@ test "decode RESP3 aggregates" {
 
 ///|
 test "decode multiple replies in one chunk" {
-  let values = @valkey.decode_all(b"+PONG\r\n:2\r\n$1\r\na\r\n")
+  let values = @cfvk.decode_all(b"+PONG\r\n:2\r\n$1\r\na\r\n")
   assert_eq(values.length(), 3)
   assert_eq(render(values[0]), "+PONG")
   assert_eq(render(values[1]), ":2")
@@ -97,8 +97,8 @@ test "decode multiple replies in one chunk" {
 ///|
 test "decode arbitrary byte-by-byte split" {
   let data = b"*4\r\n$5\r\nhello\r\n%2\r\n+a\r\n:1\r\n+b\r\n:2\r\n$3\r\n\x00\xffx\r\n~1\r\n#t\r\n"
-  let decoder = @valkey.Decoder()
-  let values : Array[@valkey.Resp] = []
+  let decoder = @cfvk.Decoder()
+  let values : Array[@cfvk.Resp] = []
   for i = 0; i < data.length(); i = i + 1 {
     let chunk = Bytes::from_array(data[i:i + 1].to_array())
     for value in decoder.feed(chunk) {
@@ -118,10 +118,10 @@ test "decode error frames" {
   let messages : Array[String] = []
   for bad in [b"@bad\r\n", b"$3\r\nabcXX", b"#x\r\n", b":notint\r\n", b"$5\r\nabc"] {
     try {
-      let _ = @valkey.decode_all(bad)
+      let _ = @cfvk.decode_all(bad)
       messages.push("no error")
     } catch {
-      @valkey.RespError(msg) => messages.push(msg)
+      @cfvk.RespError(msg) => messages.push(msg)
       _ => messages.push("other error")
     }
   }

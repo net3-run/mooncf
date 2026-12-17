@@ -1,0 +1,53 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "3tieto/cfcore/socket"
+
+// Values
+pub fn bytes_to_latin1(BytesView) -> String
+
+pub fn connect(String, Int32, mode? : TlsMode, timeout_ms? : Int32) -> CfTransport raise SocketError
+
+pub fn latin1_to_bytes(StringView) -> Bytes
+
+pub fn latin1_to_bytes_view(StringView) -> Bytes
+
+// Errors
+pub suberror SocketError {
+  SocketError(String)
+}
+pub fn SocketError::message(Self) -> String
+
+// Types and methods
+pub struct CfTransport {
+  // private fields
+}
+pub fn CfTransport::close(Self) -> Unit
+pub fn CfTransport::connect(String, Int32, mode? : TlsMode, timeout_ms? : Int32) -> Self raise SocketError
+pub fn CfTransport::handle(Self) -> Handle
+pub fn CfTransport::is_closed(Self) -> Bool
+pub fn CfTransport::read(Self) -> Bytes? raise SocketError
+pub fn CfTransport::set_timeout(Self, Int32) -> Unit
+pub fn CfTransport::start_tls(Self) -> Unit raise SocketError
+pub fn CfTransport::write(Self, BytesView) -> Int32 raise SocketError
+pub impl Transport for CfTransport
+
+#external
+pub type Handle
+
+pub(all) enum TlsMode {
+  Off
+  On
+  StartTls
+}
+pub fn TlsMode::to_int(Self) -> Int32
+
+// Type aliases
+
+// Traits
+pub trait Transport {
+  fn write(Self, BytesView) -> Int32 raise SocketError
+  fn read(Self) -> Bytes? raise SocketError
+  fn start_tls(Self) -> Unit raise SocketError
+  fn close(Self) -> Unit
+  fn is_closed(Self) -> Bool
+  fn set_timeout(Self, Int32) -> Unit
+}

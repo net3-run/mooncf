@@ -1,7 +1,7 @@
 #!/usr/bin/env -S bun
-// Generate src/valkey/cmd_generated.mbt from a concise command spec.
+// Generate cfvk/cmd_generated.mbt from a concise command spec.
 // Usage:
-//   bun tool/gen_valkey.mjs [--input tool/valkey_commands.json] [--output src/valkey/cmd_generated.mbt] [--check]
+//   bun tool/gen_valkey.mjs [--input tool/valkey_commands.json] [--output cfvk/cmd_generated.mbt] [--check]
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dirname, "..");
 const args = process.argv.slice(2);
 let input = join(ROOT, "tool/valkey_commands.json");
-let output = join(ROOT, "src/valkey/cmd_generated.mbt");
+let output = join(ROOT, "cfvk/cmd_generated.mbt");
 let check = false;
 for (let i = 0; i < args.length; ++i) {
   const arg = args[i];

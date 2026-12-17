@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "3tieto/cfcore/rt"
+
+// Values
+pub async fn pause() -> Unit noraise
+
+pub fn[X] run(async () -> X) -> X raise
+
+pub fn[X] run_noraise(async () -> X) -> X
+
+pub fn run_scheduler() -> Unit
+
+pub fn schedule_once() -> Bool
+
+pub fn spawn(async () -> Unit) -> Task[Unit]
+
+pub fn[X] spawn_task(async () -> X) -> Task[X]
+
+// Errors
+
+// Types and methods
+pub enum SuspendResult {
+  Continue
+  Cancelled
+}
+
+pub struct Task[X] {
+  // private fields
+}
+pub fn[X] Task::is_ready(Self[X]) -> Bool
+pub async fn[X] Task::wait(Self[X]) -> X
+
+// Type aliases
+
+// Traits
