@@ -5,7 +5,7 @@
 | 顺序 | 待办 | 状态 |
 | --- | --- | --- |
 | 01 | [目录规划与架构文档](../done/01-layout.md) | 已完成 |
-| 02 | [MoonBit 异步运行时 `src/rt`](02-rt.md) | 待办 |
+| 02 | [MoonBit 异步运行时 `src/rt`](../done/02-rt.md) | 已完成 |
 | 03 | [JS 侧 `connect()` 长连接胶水](03-js-socket.md) | 待办 |
 | 04 | [MoonBit 传输层 `src/socket`](04-moonbit-socket.md) | 待办 |
 | 05 | [RESP 编解码基础类型](05-resp-codec.md) | 待办 |

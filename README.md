@@ -6,7 +6,7 @@
 
 MoonBit `wasm-gc` 与独立 `workerd` 的最小实践工程。当前已跑通 HTTP 路由、JS String Builtins 零拷贝字符串、JSPI 异步 `fetch` 与 `cloudflare:sockets` TCP 连接，优化后 `.wasm` 体积为 4.0 KB（Brotli 压缩后 1.8 KB）。
 
-在此基线之上，项目下一步将基于 Cloudflare `connect()` 封装给 MoonBit `wasm-gc` 使用的 PostgreSQL（Wire Protocol v3）与 Redis（RESP2 / RESP3）原生连接库。
+在此基线之上，项目下一步将基于 Cloudflare `connect()` 封装给 MoonBit `wasm-gc` 使用的 PostgreSQL（Wire Protocol v3）与 Redis（RESP3）原生连接库。
 
 - [一、背景](#一背景)
 - [二、目标](#二目标)
@@ -440,7 +440,7 @@ export const CF_TOKEN = "具有 Workers 编辑权限的 API Token";
 
 - **`src/rt`**：最小 MoonBit 异步运行时，支持 `async fn`、`spawn`、`join` 与 `run`。
 - **`src/socket`**：长连接二进制传输层，支持 `secureTransport: "off" | "on" | "starttls"`、`socket.startTls()`、超时与关闭；JS 胶水放在 `src/worker/socket.js`。
-- **`src/valkey`**：RESP2 / RESP3 流式解析与编码、`HELLO 3` 握手、KV/Hash/List/Set/ZSet、Pipeline 与 `MULTI` / `EXEC`。
+- **`src/valkey`**：RESP3 流式解析与编码、`HELLO 3` 握手、KV/Hash/List/Set/ZSet、Pipeline 与 `MULTI` / `EXEC`。
 - **`src/pg`**：Wire Protocol v3、`SSLRequest`、Cleartext / MD5 / SCRAM-SHA-256、参数化查询、事务与 OID 类型解码。
 - **`tool/`**：`gen_valkey.mjs` 与 `gen_pg_types.mjs` 生成 MoonBit 命令与类型常量。
 - **`src/demo`**：`/pg`、`/valkey`、`/cache` 演示路由，配合 `test/` 中的真实数据库集成测试。

@@ -1,6 +1,6 @@
 # 06 RESP 增量流式解析器
 
-目标：处理任意 TCP 拆包与粘包，支持 RESP2 与 RESP3。
+目标：处理任意 TCP 拆包与粘包，支持 RESP3。
 
 - 新建 `src/valkey/decode.mbt`。
 - 增量状态机：按 CRLF 与 bulk 长度消耗输入，支持一次 feed 多个回复。

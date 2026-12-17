@@ -83,7 +83,7 @@ MoonBit `wasm-gc` 没有内置事件循环，但语言层 `async fn` 与 `%async
 - 宿主能力：`connect({hostname, port}, {secureTransport})`、`socket.opened`、`socket.startTls()`、`writable`/`readable` 读写器、空闲超时与关闭清理。
 - 错误统一转成 `SocketError`，不把 JS 异常直接泄漏到协议层。
 
-### 3. `src/valkey`：RESP2/RESP3 客户端
+### 3. `src/valkey`：RESP3 客户端
 
 - `encode`：命令数组一次性写入可复用缓冲，字符串按 UTF-8 编码，字节参数二进制安全。
 - `decode`：增量状态机，能处理任意拆包、粘包、嵌套数组、Map/Set/Push/Verbatim/BlobError。

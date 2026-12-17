@@ -6,7 +6,7 @@
 
 ## 2. 项目简介
 
-在 Cloudflare Workers 及本地运行时 `workerd` 中，用 `cloudflare:sockets` 的 `connect()` 建立 TCP 连接，结合 JSPI 与 JS String Builtins，为 MoonBit `wasm-gc` 封装可直接使用的 PostgreSQL（Wire Protocol v3）与 Redis（RESP2 / RESP3）客户端。
+在 Cloudflare Workers 及本地运行时 `workerd` 中，用 `cloudflare:sockets` 的 `connect()` 建立 TCP 连接，结合 JSPI 与 JS String Builtins，为 MoonBit `wasm-gc` 封装可直接使用的 PostgreSQL（Wire Protocol v3）与 Redis（RESP3）客户端。
 
 底层验证已完成：MoonBit `wasm-gc` 经 `moon-wasm-opt` 压缩后为 4.0 KB（Brotli 1.8 KB），跑通零拷贝 Unicode 字符串传递、JSPI 异步 `fetch` 与出站 TCP 读写，本地 12 项测试全部通过，线上示例运行在 <https://mooncf-app.5kk.workers.dev>。
 
@@ -25,7 +25,7 @@
 ## 5. 拟实现的核心功能
 
 - 字节流传输层（`src/socket`、`src/worker/tcp.js`）：将单次文本请求改为可复用的长连接二进制读写（`Bytes` / `Uint8Array`），支持 `secureTransport: "off" | "on" | "starttls"`、`socket.startTls()`、超时与连接关闭。
-- Redis 客户端（`src/redis`）：实现 RESP2 / RESP3 编解码与流式解析，处理 TCP 分包与粘包；支持 `AUTH` / `HELLO`、`GET` / `SET` / `DEL` / `EXPIRE` / `HGET` / `HSET` / `LPUSH` / `ZADD` 等命令、Pipeline 批量请求及 `MULTI` / `EXEC` 事务。
+- Redis 客户端（`src/redis`）：实现 RESP3 编解码与流式解析，处理 TCP 分包与粘包；支持 `AUTH` / `HELLO`、`GET` / `SET` / `DEL` / `EXPIRE` / `HGET` / `HSET` / `LPUSH` / `ZADD` 等命令、Pipeline 批量请求及 `MULTI` / `EXEC` 事务。
 - PostgreSQL 客户端（`src/pg`）：实现 Wire Protocol v3，包含 `SSLRequest`、`StartupMessage`、Cleartext / MD5 / SCRAM-SHA-256 认证、`Simple Query` 与 `Extended Query`（`Parse` / `Bind` / `Execute` / `Sync`）参数化查询、`BEGIN` / `COMMIT` / `ROLLBACK` 事务、常见 OID 类型解码与服务端错误解析。
 - 测试与打包：编写纯 MoonBit 协议编解码单元测试（`moon test`），补充本地 `workerd` 连接真实 PostgreSQL / Redis 容器的集成测试，并整理包结构便于其他项目依赖。
 
@@ -35,7 +35,7 @@
 
 ## 7. 移植与开源参考说明
 
-本项目为原创项目，非移植项目。协议实现依据 PostgreSQL Wire Protocol v3 与 Redis RESP2 / RESP3 公开规范；本地运行和测试依赖 `cloudflare/workerd`（Apache-2.0 协议，<https://github.com/cloudflare/workerd>）与 MoonBit 工具链。
+本项目为原创项目，非移植项目。协议实现依据 PostgreSQL Wire Protocol v3 与 Redis RESP3 公开规范；本地运行和测试依赖 `cloudflare/workerd`（Apache-2.0 协议，<https://github.com/cloudflare/workerd>）与 MoonBit 工具链。
 
 ## 8. GitHub 仓库链接
 
